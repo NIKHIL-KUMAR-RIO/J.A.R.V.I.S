@@ -50,7 +50,10 @@ models/
 config/voice_profile.npy
 *.npy
 
-# ── Python build & installer ──────────────────────────────────────────────────
+# ── Python build & installer (Private local tools) ────────────────────────────
+build_exe.py
+jarvis.spec
+installer.iss
 __pycache__/
 *.py[cod]
 *$py.class
