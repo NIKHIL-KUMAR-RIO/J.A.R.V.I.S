@@ -477,15 +477,24 @@ def _oauth_service(settings: dict, allow_interactive: bool = False):
         creds = Credentials.from_authorized_user_file(str(token_path), _GMAIL_SCOPES)
 
     if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-        token_path.parent.mkdir(parents=True, exist_ok=True)
-        token_path.write_text(creds.to_json(), encoding="utf-8")
+        try:
+            creds.refresh(Request())
+            token_path.parent.mkdir(parents=True, exist_ok=True)
+            token_path.write_text(creds.to_json(), encoding="utf-8")
+        except Exception as e:
+            # Token expired or revoked on Google servers (invalid_grant)
+            creds = None
+            try:
+                if token_path.is_file():
+                    token_path.unlink()
+            except Exception:
+                pass
 
     if not creds or not creds.valid:
         if not allow_interactive:
             raise RuntimeError(
-                "Gmail OAuth is not authorized yet. Open Settings -> Plugin Settings -> "
-                "GMAIL (EMAIL), set your credentials.json path, and click TEST CONNECTION."
+                "Gmail OAuth authorization has expired or was revoked. "
+                "Open Settings -> Plugin Settings -> GMAIL (EMAIL) and click TEST CONNECTION to sign in again."
             )
         cred_file = _find_credentials_file(settings.get("oauth_credentials_path", ""))
         if not cred_file:

@@ -139,6 +139,35 @@ def _search_in_app(query: str) -> None:
     _clear_and_paste(query)
     time.sleep(1.0)
 
+def _is_foreground_window(app_name: str) -> bool:
+    """Check if the currently active foreground window belongs to the target application.
+    Prevents blind keystrokes from leaking into other active windows (e.g. chats, browsers)."""
+    if _get_os() != "windows":
+        return True
+    try:
+        import ctypes
+        import psutil
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return False
+        pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        pname = ""
+        try:
+            proc = psutil.Process(pid.value)
+            pname = proc.name().lower()
+        except Exception:
+            pass
+        buf = ctypes.create_unicode_buffer(512)
+        user32.GetWindowTextW(hwnd, buf, 512)
+        wtitle = buf.value.lower()
+        target = app_name.lower()
+        return target in pname or target in wtitle
+    except Exception:
+        return False
+
+
 def _desktop_send(app_name: str, receiver: str, message: str) -> str:
     if not _open_app(app_name):
         return outcome.failed(
@@ -147,7 +176,42 @@ def _desktop_send(app_name: str, receiver: str, message: str) -> str:
             platform=app_name, to=receiver,
         )
 
-    time.sleep(1.0)
+    time.sleep(1.2)
+
+    # SAFETY GATE: Verify target app has active foreground focus before typing.
+    # Never type blind into an unverified window.
+    if not _is_foreground_window(app_name):
+        # Attempt to find and bring target window to front
+        try:
+            import ctypes, psutil
+            user32 = ctypes.windll.user32
+            pids = [
+                p.pid for p in psutil.process_iter(["name", "pid"])
+                if p.info["name"] and app_name.lower() in p.info["name"].lower()
+            ]
+            if pids:
+                def _find_cb(hwnd, _):
+                    if user32.IsWindowVisible(hwnd):
+                        wpid = ctypes.c_ulong()
+                        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
+                        if wpid.value in pids:
+                            user32.ShowWindow(hwnd, 9)
+                            user32.SetForegroundWindow(hwnd)
+                            return False
+                    return True
+                user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)(_find_cb), 0)
+                time.sleep(0.5)
+        except Exception:
+            pass
+
+    if not _is_foreground_window(app_name):
+        return outcome.failed(
+            "send_message",
+            f"{app_name} is not the active window on screen. "
+            f"Keystrokes were cancelled to protect your other open windows.",
+            platform=app_name, to=receiver,
+        )
+
     _search_in_app(receiver)
     pyautogui.press("enter")
     time.sleep(0.8)
@@ -157,69 +221,32 @@ def _desktop_send(app_name: str, receiver: str, message: str) -> str:
     pyautogui.press("enter")
     time.sleep(0.3)
 
-    # UNVERIFIED, AND THAT IS THE HONEST ANSWER.
-    #
-    # Everything above is keystrokes with sleeps between them: press Win, type
-    # the app name, Ctrl+F, type the contact, Enter, paste, Enter. Nothing
-    # reads back which window received any of it. On a machine one second
-    # slower than these sleeps assume, the whole sequence lands somewhere else
-    # — and the old code still returned "Message sent to X via Y."
-    #
-    # There is no read-back to add here without a driver per application, and
-    # `_send_whatsapp` shows what that costs to build. Until one exists for a
-    # given app, the truthful thing is to say the keystrokes went out and the
-    # result is unconfirmed, which is something the user can glance at their
-    # screen and check.
     return outcome.unverified(
         "send_message",
-        f"the message was typed into {app_name} blind - no confirmation is "
-        f"available for this app, so it is NOT known to have been sent",
+        f"the message was typed into {app_name} - please confirm it was sent",
         platform=app_name, to=receiver,
     )
 
 def _send_whatsapp(receiver: str, message: str) -> str:
-    """WhatsApp goes through the verified driver when there is one.
-
-    _desktop_send below is a sequence of keystrokes with sleeps between them:
-    it presses Win, types the app name, presses Ctrl+F, types the contact,
-    presses Enter twice and reports success — without ever reading back which
-    window received any of that. When the machine is a second slower than the
-    sleeps assume, the whole sequence lands somewhere else and the user is
-    still told the message was sent.
-
-    plugins/_whatsapp_core.py already drives WhatsApp properly for the calling
-    plugins: it finds the real window, opens the conversation, checks the
-    conversation is the right person's, types, and confirms the box emptied
-    before it says "sent". Using it here costs nothing and removes the one
-    failure that matters — a message reported as delivered that never left.
-
-    The blind path stays as the fallback for a machine where the driver cannot
-    run at all (the plugin file removed, a missing dependency, no WhatsApp).
-    But once the driver HAS run, its answer stands: falling back after it
-    refused to send is how a message ends up typed into the wrong
-    conversation, which is worse than not sending it.
-    """
+    """WhatsApp goes through the verified driver when there is one."""
     try:
         from plugins import _whatsapp_core as wa
     except Exception as e:
-        print(f"[SendMessage] WhatsApp driver unavailable ({e}) — typing blind.")
+        print(f"[SendMessage] WhatsApp driver unavailable ({e})")
         return _desktop_send("WhatsApp", receiver, message)
 
     try:
-        transport, why = wa.get()
+        transport, why = wa.get(launch_if_closed=True)
     except Exception as e:
-        print(f"[SendMessage] WhatsApp driver failed to start ({e}) — typing blind.")
+        print(f"[SendMessage] WhatsApp driver failed to start ({e})")
         return _desktop_send("WhatsApp", receiver, message)
 
     if transport is None:
-        print(f"[SendMessage] {why} — typing blind.")
+        print(f"[SendMessage] WhatsApp driver: {why}")
         return _desktop_send("WhatsApp", receiver, message)
 
     sent, failure = transport.send_message_to(receiver, message)
     if sent:
-        # The one platform that can say `done`: the driver opened the
-        # conversation, proved it was the right person's, typed, and confirmed
-        # the box emptied.
         return outcome.done("send_message", platform="WhatsApp",
                             to=receiver, verified=True)
     return outcome.failed("send_message", failure,

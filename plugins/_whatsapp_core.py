@@ -377,25 +377,55 @@ class DesktopWhatsAppTransport(WhatsAppTransport):
         return Desktop(backend="uia")
 
     def _find_windows(self) -> list[Any]:
+        results = []
         try:
             wins = self._desktop().windows(title_re=r".*WhatsApp.*", visible_only=True)
-            return list(wins or [])
+            results.extend(list(wins or []))
         except Exception:
-            return []
+            pass
+
+        # Also search by process name for modern WinUI 3 WhatsApp Desktop
+        # (where window_text is often blank due to custom XAML title bar)
+        try:
+            import psutil
+            pids = [
+                p.pid for p in psutil.process_iter(["name", "pid"])
+                if p.info["name"] and "whatsapp" in p.info["name"].lower()
+            ]
+            if pids:
+                for pid in pids:
+                    try:
+                        pwins = self._desktop().windows(process=pid, visible_only=True)
+                        for pw in pwins:
+                            if pw not in results:
+                                results.append(pw)
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
+        return results
 
     def _main_window(self) -> Any:
         wins = self._find_windows()
         if not wins:
             return None
-        # Prefer the main window (largest or titled "WhatsApp") over call popups
+        # Prefer the main window: titled "whatsapp", or largest area
+        best = None
+        best_area = -1
         for w in wins:
             try:
                 title = (w.window_text() or "").strip().lower()
-                if title == "whatsapp":
+                rect = w.rectangle()
+                area = (rect.right - rect.left) * (rect.bottom - rect.top)
+                if title == "whatsapp" and area > 100000:
                     return w
+                if area > best_area:
+                    best_area = area
+                    best = w
             except Exception:
                 continue
-        return wins[0]
+        return best or wins[0]
 
     def _launch_desktop(self) -> bool:
         if _OS != "Windows":
@@ -424,10 +454,24 @@ class DesktopWhatsAppTransport(WhatsAppTransport):
         if win is None:
             return None, "WhatsApp Desktop window is not open and could not be launched."
         try:
-            if win.is_minimized():
-                win.restore()
-            win.set_focus()
-            time.sleep(0.2)
+            hwnd = win.handle
+            import ctypes
+            user32 = ctypes.windll.user32
+            # Force restore if minimized
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            # Foreground activation with thread attach
+            cur_tid = user32.GetCurrentThreadId()
+            fg_hwnd = user32.GetForegroundWindow()
+            fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+            if fg_tid and fg_tid != cur_tid:
+                user32.AttachThreadInput(cur_tid, fg_tid, True)
+                user32.SetForegroundWindow(hwnd)
+                user32.SetFocus(hwnd)
+                user32.AttachThreadInput(cur_tid, fg_tid, False)
+            else:
+                user32.SetForegroundWindow(hwnd)
+                user32.SetFocus(hwnd)
+            time.sleep(0.3)
         except Exception:
             pass
         return win, ""

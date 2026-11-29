@@ -93,6 +93,32 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
 
     action = action or "describe"
 
+    inst = (params.get("instruction") or "").lower()
+    is_qna = (
+        action in ("research_answers", "answer_questions", "solve", "qna")
+        or ("answer" in action and "question" in action)
+        or ("answer" in inst and ("question" in inst or "image" in inst or "photo" in inst))
+        or ("research" in inst and ("question" in inst or "answer" in inst))
+    )
+    if is_qna:
+        from core import doc_researcher
+        fmt = (params.get("format") or "").lower()
+        if not fmt:
+            fmt = "txt" if "txt" in (action + " " + inst) and "pdf" not in (action + " " + inst) else "pdf"
+        res = doc_researcher.process_document_research(
+            file_path=path,
+            output_format=fmt,
+            instruction=params.get("instruction", ""),
+            player=params.get("player"),
+            speak=speak,
+        )
+        if res.get("success"):
+            return (
+                f"I have extracted the questions from '{path.name}', researched the answers across the web, "
+                f"and saved the complete document as '{res['file_name']}', Sir."
+            )
+        return f"Research failed for '{path.name}': {res.get('error', 'unknown error')}"
+
     if action in ("describe", "ocr", "analyze", "read", "extract_text"):
         try:
             model  = _gemini_client()
@@ -179,6 +205,32 @@ def _process_image(path: Path, action: str, params: dict, speak=None) -> str:
 
 def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
     action = action or "summarize"
+    inst = (params.get("instruction") or "").lower()
+    is_qna = (
+        action in ("research_answers", "answer_questions", "solve", "qna")
+        or ("answer" in action and "question" in action)
+        or ("answer" in inst and ("question" in inst or "pdf" in inst or "doc" in inst))
+        or ("research" in inst and ("question" in inst or "answer" in inst))
+        or ("solve" in inst and "question" in inst)
+    )
+    if is_qna:
+        from core import doc_researcher
+        fmt = (params.get("format") or "").lower()
+        if not fmt:
+            fmt = "txt" if "txt" in (action + " " + inst) and "pdf" not in (action + " " + inst) else "pdf"
+        res = doc_researcher.process_document_research(
+            file_path=path,
+            output_format=fmt,
+            instruction=params.get("instruction", ""),
+            player=params.get("player"),
+            speak=speak,
+        )
+        if res.get("success"):
+            return (
+                f"I have extracted the questions from '{path.name}', researched the answers across the web, "
+                f"and saved the complete document as '{res['file_name']}', Sir."
+            )
+        return f"Research failed for '{path.name}': {res.get('error', 'unknown error')}"
 
     def _extract_pdf_text(max_chars=50000) -> str:
         text = ""
@@ -252,11 +304,37 @@ def _process_pdf(path: Path, action: str, params: dict, speak=None) -> str:
         except ImportError:
             return "python-docx not installed. Run: pip install python-docx"
 
-    return f"Unknown PDF action: '{action}'. Try: summarize, extract_text, info, to_word"
+    return f"Unknown PDF action: '{action}'. Try: summarize, extract_text, answer_questions, research_answers, info, to_word"
 
 def _process_text_doc(path: Path, file_type: str, action: str,
                        params: dict, speak=None) -> str:
     action = action or "summarize"
+    inst = (params.get("instruction") or "").lower()
+    is_qna = (
+        action in ("research_answers", "answer_questions", "solve", "qna")
+        or ("answer" in action and "question" in action)
+        or ("answer" in inst and ("question" in inst or "doc" in inst or "file" in inst))
+        or ("research" in inst and ("question" in inst or "answer" in inst))
+        or ("solve" in inst and "question" in inst)
+    )
+    if is_qna:
+        from core import doc_researcher
+        fmt = (params.get("format") or "").lower()
+        if not fmt:
+            fmt = "txt" if "txt" in (action + " " + inst) and "pdf" not in (action + " " + inst) else "pdf"
+        res = doc_researcher.process_document_research(
+            file_path=path,
+            output_format=fmt,
+            instruction=params.get("instruction", ""),
+            player=params.get("player"),
+            speak=speak,
+        )
+        if res.get("success"):
+            return (
+                f"I have extracted the questions from '{path.name}', researched the answers across the web, "
+                f"and saved the complete document as '{res['file_name']}', Sir."
+            )
+        return f"Research failed for '{path.name}': {res.get('error', 'unknown error')}"
 
     def _read_content() -> str:
         if file_type == "docx":
@@ -798,7 +876,7 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
     file_type   = _detect_type(path)
     action      = (parameters.get("action") or "").lower().strip()
     instruction = parameters.get("instruction", "")
-    params      = {**parameters, "instruction": instruction}
+    params      = {**parameters, "instruction": instruction, "player": player}
 
     log_msg = f"[FileProcessor] {file_type.upper()} | {path.name} | action={action or 'auto'}"
     print(log_msg)
@@ -853,11 +931,11 @@ def file_processor(parameters: dict, player=None, speak=None) -> str:
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_processor",
-    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/resize/compress/convert), PDFs (summarize/extract_text/to_word), Word docs & text files (summarize/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), presentations (summarize/extract_text). ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
+    "description": "Processes any file that the user has uploaded or dropped onto the interface. Use this when the user refers to an uploaded file and wants an action on it. Supports: images (describe/ocr/answer_questions/research_answers/resize/compress/convert), PDFs (summarize/extract_text/answer_questions/research_answers/to_word/info), Word docs & text files (summarize/answer_questions/research_answers/fix/reformat/translate), CSV/Excel (analyze/stats/filter/sort/convert), JSON/XML (validate/format/analyze), code files (explain/review/fix/optimize/run/document/test), audio (transcribe/trim/convert/info), video (trim/extract_audio/extract_frame/compress/transcribe/info), archives (list/extract), presentations (summarize/extract_text). Can extract questions from documents (PDF, Word, images, text), research verified answers across the internet using web search, and save the complete Q&A as a .pdf or .txt file. ALWAYS call this tool when a file has been uploaded and the user gives a command about it. If the user's command is ambiguous, pick the most logical action for that file type.",
     # Used in place of `description` only when a small model is on a tool
     # budget - Gemini still gets the full text. See providers/schema.py.
     "brief": (
-        "Reads a local file and answers questions about it or summarises it. Put the path in 'path' and what is wanted in 'query'."
+        "Reads a local file, answers questions about it, summarises it, or researches answers to questions and saves to PDF or TXT."
     ),
     "tier": "core",
     "parameters": {
@@ -869,15 +947,15 @@ TOOL = {
             },
             "action": {
                 "type": "STRING",
-                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | resize | compress | convert | info\npdf: summarize | extract_text | to_word | info\ndocx/txt: summarize | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\npptx: summarize | extract_text | analyze"
+                "description": "What to do with the file. Examples by type:\nimage: describe | ocr | answer_questions | research_answers | resize | compress | convert | info\npdf: summarize | extract_text | answer_questions | research_answers | to_word | info\ndocx/txt: summarize | answer_questions | research_answers | fix | reformat | translate_hint | word_count | to_bullet\ncsv/excel: analyze | stats | filter | sort | convert | info\njson: validate | format | analyze | to_csv\ncode: explain | review | fix | optimize | run | document | test\naudio: transcribe | trim | convert | info\nvideo: trim | extract_audio | extract_frame | compress | transcribe | info | convert\narchive: list | extract\npptx: summarize | extract_text | analyze"
             },
             "instruction": {
                 "type": "STRING",
-                "description": "Free-form instruction if action doesn't cover it. E.g. 'translate this to Turkish', 'find all email addresses'"
+                "description": "Free-form instruction if action doesn't cover it. E.g. 'research answers to these questions from the internet and save as pdf', 'translate this to Turkish', 'find all email addresses'"
             },
             "format": {
                 "type": "STRING",
-                "description": "Target format for conversion. E.g. 'mp3', 'pdf', 'csv', 'png'"
+                "description": "Target format for output or conversion: 'pdf', 'txt', 'docx', 'mp3', 'csv', 'png'"
             },
             "width": {
                 "type": "INTEGER",

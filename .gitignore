@@ -27,23 +27,38 @@ backup*/
 
 # ── Personal data & databases ────────────────────────────────────────────────
 memory/long_term.json
+memory/routines.json
+memory/tasks/
+memory/*_backup*
 memory/*.db
 memory/*.sqlite
 *.db
 *.sqlite
+memory/cloud_vault.key
+memory/face_profiles.json
+memory/fridge_inventory.json
+memory/magi_state.json
+memory/shopping_list.json
+memory/telemetry.json
+memory/water_state.json
+memory/globe_cache/
+memory/obsidian_vault/
+config/persona_state.json
 
 # ── Voice Biometrics & Models ─────────────────────────────────────────────────
 models/
 config/voice_profile.npy
 *.npy
 
-# ── Python build & cache ──────────────────────────────────────────────────────
+# ── Python build & installer ──────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 build/
 dist/
+dist_installer/
+*.exe
 *.egg-info/
 .eggs/
 

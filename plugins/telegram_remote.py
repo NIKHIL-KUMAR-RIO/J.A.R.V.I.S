@@ -709,6 +709,48 @@ def _format_help() -> str:
     )
 
 
+def _check_phone_permission(action: str) -> tuple[bool, str]:
+    """Check against phone_control policy in api_keys.json."""
+    try:
+        from memory.config_manager import load_api_keys
+        cfg = load_api_keys().get("phone_control", {})
+    except Exception:
+        cfg = {}
+
+    if not cfg.get("enabled", True):
+        return False, "📵 Phone control is currently OFF on this computer (Settings → Phone control)."
+
+    if action == "command" and not cfg.get("allow_commands", True):
+        return False, "🚫 Running commands on this computer is disabled in Phone control settings."
+
+    if action == "screen" and not cfg.get("allow_screen", True):
+        return False, "🚫 Screen and webcam pictures are disabled in Phone control settings."
+
+    if action == "download" and not cfg.get("allow_download", True):
+        return False, "🚫 Accepting files from phone is disabled in Phone control settings."
+
+    if action == "upload" and not cfg.get("allow_upload", True):
+        return False, "🚫 Sending files to phone is disabled in Phone control settings."
+
+    return True, ""
+
+
+def _log_recent_phone_step(cmd_text: str, result_text: str) -> None:
+    try:
+        from memory.config_manager import load_api_keys, update_config
+        cfg = load_api_keys()
+        recent = cfg.get("phone_recent_steps", [])
+        entry = {
+            "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "command": str(cmd_text)[:80],
+            "result": str(result_text)[:120],
+        }
+        recent.append(entry)
+        update_config(phone_recent_steps=recent[-30:])
+    except Exception:
+        pass
+
+
 def _handle_slash_command(
     token: str,
     chat_id: str,
@@ -772,13 +814,40 @@ def _handle_slash_command(
             return f"Could not load daily tasks: {exc}"
 
     if cmd == "/screen":
+        allowed, reason = _check_phone_permission("screen")
+        if not allowed:
+            return reason
         try:
             from actions.screen_processor import _capture_screen
             img_bytes, _mime = _capture_screen()
             ok, msg = _tg_send_photo(token, chat_id, img_bytes, caption="Current screen")
+            _log_recent_phone_step("/screen", "Sent screenshot" if ok else msg)
             return "" if ok else f"Could not send screenshot: {msg}"
         except Exception as exc:
+            _log_recent_phone_step("/screen", f"Failed: {exc}")
             return f"Screenshot failed: {exc}"
+
+    if cmd in ("/cam", "/webcam"):
+        allowed, reason = _check_phone_permission("screen")
+        if not allowed:
+            return reason
+        try:
+            import cv2
+            cap = cv2.VideoCapture(0)
+            ret, frame = cap.read()
+            cap.release()
+            if not ret or frame is None:
+                return "Could not capture webcam image — camera busy or unavailable."
+            success, encoded = cv2.imencode(".jpg", frame)
+            if not success:
+                return "Failed to encode webcam image."
+            img_bytes = encoded.tobytes()
+            ok, msg = _tg_send_photo(token, chat_id, img_bytes, caption="Webcam snapshot")
+            _log_recent_phone_step("/cam", "Sent webcam snapshot" if ok else msg)
+            return "" if ok else f"Could not send webcam photo: {msg}"
+        except Exception as exc:
+            _log_recent_phone_step("/cam", f"Failed: {exc}")
+            return f"Webcam error: {exc}"
 
     if cmd == "/wake":
         wake_fn = getattr(player, "wake_get_state", None) if player is not None else None
@@ -903,6 +972,11 @@ def _dispatch_to_jarvis(
         _last_cmd_at = time.monotonic()
         _last_cmd_chat_id = str(chat_id)
 
+    allowed, reason = _check_phone_permission("command")
+    if not allowed:
+        _log_recent_phone_step(text, f"Blocked: {reason}")
+        return reason
+
     on_cmd = getattr(player, "on_text_command", None) if player is not None else None
     if callable(on_cmd):
         if settings.get("wake_on_command", False) and is_asleep:
@@ -915,16 +989,21 @@ def _dispatch_to_jarvis(
                     pass
 
         _log(player, f"[Telegram {sender}]: {text}")
+        _log_recent_phone_step(text, "Dispatched to live JARVIS session")
         try:
             on_cmd(text)
             return None  # Reply will stream back through the UI log relay.
         except Exception as exc:
+            _log_recent_phone_step(text, f"Forward error: {exc}")
             return f"Could not forward command to JARVIS: {exc}"
 
     # Standalone tool router: runs all enabled JARVIS plugins & actions directly.
     try:
-        return _run_standalone_agent(str(chat_id), text, player)
+        res = _run_standalone_agent(str(chat_id), text, player)
+        _log_recent_phone_step(text, res)
+        return res
     except Exception as exc:
+        _log_recent_phone_step(text, f"Tool error: {exc}")
         return f"JARVIS tool router error: {exc}"
 
 

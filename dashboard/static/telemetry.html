@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JARVIS // LIVE TELEMETRY & COST MONITOR</title>
+  <style>
+    :root {
+      --bg: #06090e;
+      --card-bg: rgba(13, 19, 28, 0.85);
+      --card-border: #16263b;
+      --cyan: #00e5ff;
+      --cyan-glow: rgba(0, 229, 255, 0.25);
+      --amber: #ffb300;
+      --green: #00e676;
+      --red: #ff5252;
+      --text-main: #e0f2fe;
+      --text-dim: #64748b;
+      --font-mono: 'Consolas', 'Courier New', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      min-height: 100vh;
+      padding: 24px;
+      line-height: 1.5;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.08) 0%, transparent 60%),
+        linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--card-border);
+      margin-bottom: 24px;
+    }
+
+    .title-group h1 {
+      font-size: 20px;
+      letter-spacing: 2px;
+      color: var(--cyan);
+      text-transform: uppercase;
+      text-shadow: 0 0 12px var(--cyan-glow);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .title-group p {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 4px;
+      letter-spacing: 1px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      background: rgba(0, 230, 118, 0.1);
+      border: 1px solid rgba(0, 230, 118, 0.3);
+      font-size: 12px;
+      color: var(--green);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: pulse 1.8s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    /* KPI Cards */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+      transition: border-color 0.2s;
+    }
+
+    .kpi-card:hover {
+      border-color: var(--cyan);
+    }
+
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 3px;
+      height: 100%;
+      background: var(--cyan);
+    }
+
+    .kpi-card.amber::before { background: var(--amber); }
+    .kpi-card.green::before { background: var(--green); }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      margin-bottom: 8px;
+    }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: bold;
+      color: #fff;
+      letter-spacing: 1px;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 6px;
+    }
+
+    /* Charts & Visuals Grid */
+    .visuals-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    @media (max-width: 960px) {
+      .visuals-grid { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .panel-title {
+      font-size: 12px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--cyan);
+      font-weight: bold;
+    }
+
+    /* Canvas Chart */
+    .chart-container {
+      width: 100%;
+      height: 180px;
+      position: relative;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Distribution Bars */
+    .dist-row {
+      margin-bottom: 12px;
+    }
+
+    .dist-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      margin-bottom: 4px;
+    }
+
+    .dist-bar-bg {
+      height: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+
+    .dist-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan), #00b0ff);
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+
+    /* Table Section */
+    .table-responsive {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+
+    th {
+      color: var(--text-dim);
+      font-weight: normal;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    td {
+      padding: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+      white-space: nowrap;
+    }
+
+    tr:hover td {
+      background: rgba(0, 229, 255, 0.03);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .badge-ok {
+      background: rgba(0, 230, 118, 0.15);
+      color: var(--green);
+      border: 1px solid rgba(0, 230, 118, 0.3);
+    }
+
+    .badge-err {
+      background: rgba(255, 82, 82, 0.15);
+      color: var(--red);
+      border: 1px solid rgba(255, 82, 82, 0.3);
+    }
+
+    /* Actions Bar */
+    .action-bar {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-top: 16px;
+    }
+
+    button {
+      background: transparent;
+      border: 1px solid var(--card-border);
+      color: var(--cyan);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 1px;
+      padding: 8px 16px;
+      border-radius: 4px;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: all 0.2s;
+    }
+
+    button:hover {
+      background: rgba(0, 229, 255, 0.1);
+      border-color: var(--cyan);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1><span>⚡</span> JARVIS // LIVE TELEMETRY & COST MONITOR</h1>
+        <p>REAL-TIME LLM INGESTION, LATENCY GAUGES & RUNTIME INVENTORY</p>
+      </div>
+      <div class="status-badge">
+        <div class="pulse-dot"></div>
+        <span id="telemetry-status">STREAM ACTIVE</span>
+      </div>
+    </header>
+
+    <!-- Top KPI Cards -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Calls Today</div>
+        <div class="kpi-value" id="kpi-calls">0</div>
+        <div class="kpi-sub" id="kpi-success-rate">Success: 100%</div>
+      </div>
+      <div class="kpi-card green">
+        <div class="kpi-label">Tokens Consumed</div>
+        <div class="kpi-value" id="kpi-tokens">0</div>
+        <div class="kpi-sub" id="kpi-token-split">Prompt: 0 | Comp: 0</div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-label">Estimated Cost</div>
+        <div class="kpi-value" id="kpi-cost">$0.0000</div>
+        <div class="kpi-sub">Standard Flash Tier Model Pricing</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Avg Response Latency</div>
+        <div class="kpi-value" id="kpi-latency">0 ms</div>
+        <div class="kpi-sub">Measured round-trip time</div>
+      </div>
+    </div>
+
+    <!-- Visual Charts & Distribution -->
+    <div class="visuals-grid">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Latency Timeline (ms)</div>
+          <span style="font-size: 10px; color: var(--text-dim);">LAST 20 CALLS</span>
+        </div>
+        <div class="chart-container">
+          <canvas id="latencyCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">Active Tools & Features</div>
+          <span style="font-size: 10px; color: var(--text-dim);" id="tools-count">0 ACTIVE</span>
+        </div>
+        <div id="tools-distribution" style="max-height: 180px; overflow-y: auto;">
+          <p style="color: var(--text-dim); font-size: 11px; padding: 20px 0; text-align: center;">Awaiting telemetry data...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Call Log Table -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Live Neural Ingestion Log</div>
+        <div style="font-size: 11px; color: var(--text-dim);" id="refresh-indicator">Auto-refresh: 2s</div>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Caller / Tool</th>
+              <th>Target Model</th>
+              <th>Tokens</th>
+              <th>Latency</th>
+              <th>Est. Cost</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="calls-table-body">
+            <tr>
+              <td colspan="7" style="text-align: center; color: var(--text-dim); padding: 24px;">No calls logged yet today.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="action-bar">
+        <button onclick="fetchStats()">Refresh</button>
+        <button onclick="resetStats()">Reset Session</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let latencyHistory = [];
+
+    async function fetchStats() {
+      try {
+        const res = await fetch('/api/stats');
+        if (!res.ok) return;
+        const data = await res.json();
+        updateUI(data);
+      } catch (e) {
+        document.getElementById('telemetry-status').innerText = 'RECONNECTING';
+      }
+    }
+
+    function updateUI(data) {
+      document.getElementById('telemetry-status').innerText = 'STREAM ACTIVE';
+      const s = data.summary || {};
+      
+      document.getElementById('kpi-calls').innerText = (s.calls || 0).toLocaleString();
+      document.getElementById('kpi-tokens').innerText = (s.total_tokens || 0).toLocaleString();
+      document.getElementById('kpi-cost').innerText = s.cost_formatted || '$0.0000';
+      document.getElementById('kpi-latency').innerText = `${s.avg_latency_ms || 0} ms`;
+      document.getElementById('kpi-success-rate').innerText = `Success: ${s.success_rate || 100}% (${s.errors || 0} errors)`;
+      document.getElementById('kpi-token-split').innerText = `Prompt: ${(s.prompt_tokens || 0).toLocaleString()} | Comp: ${(s.completion_tokens || 0).toLocaleString()}`;
+
+      // Update tools
+      const tools = data.tools || [];
+      document.getElementById('tools-count').innerText = `${tools.length} REGISTERED`;
+      const toolsContainer = document.getElementById('tools-distribution');
+      if (tools.length > 0) {
+        const maxCalls = Math.max(...tools.map(t => t.calls), 1);
+        toolsContainer.innerHTML = tools.map(t => `
+          <div class="dist-row">
+            <div class="dist-label-row">
+              <span>${t.name}</span>
+              <span style="color: var(--cyan);">${t.calls} calls (${t.avg_ms}ms)</span>
+            </div>
+            <div class="dist-bar-bg">
+              <div class="dist-bar-fill" style="width: ${(t.calls / maxCalls) * 100}%"></div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // Update table
+      const calls = data.recent_calls || [];
+      const tbody = document.getElementById('calls-table-body');
+      if (calls.length > 0) {
+        tbody.innerHTML = calls.map(c => `
+          <tr>
+            <td style="color: var(--text-dim);">${c.timestamp}</td>
+            <td style="font-weight: bold; color: var(--cyan);">${c.caller}</td>
+            <td style="color: var(--text-dim);">${c.model}</td>
+            <td>${c.total_tokens.toLocaleString()}</td>
+            <td>${c.latency_ms} ms</td>
+            <td style="color: var(--amber);">$${c.cost_usd.toFixed(5)}</td>
+            <td><span class="badge ${c.status === 'ok' ? 'badge-ok' : 'badge-err'}">${c.status}</span></td>
+          </tr>
+        `).join('');
+
+        // Extract latency for chart
+        latencyHistory = calls.slice(0, 20).map(c => c.latency_ms).reverse();
+        drawLatencyChart();
+      }
+    }
+
+    function drawLatencyChart() {
+      const canvas = document.getElementById('latencyCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      canvas.width = w;
+      canvas.height = h;
+
+      ctx.clearRect(0, 0, w, h);
+      if (latencyHistory.length < 2) return;
+
+      const maxVal = Math.max(...latencyHistory, 100) * 1.2;
+      const stepX = w / (latencyHistory.length - 1);
+
+      // Grid lines
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i++) {
+        const y = (h / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      // Path
+      ctx.beginPath();
+      latencyHistory.forEach((val, idx) => {
+        const x = idx * stepX;
+        const y = h - (val / maxVal) * (h - 20) - 10;
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 2;
+      ctx.shadowColor = 'rgba(0, 229, 255, 0.5)';
+      ctx.shadowBlur = 8;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Draw points
+      latencyHistory.forEach((val, idx) => {
+        const x = idx * stepX;
+        const y = h - (val / maxVal) * (h - 20) - 10;
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(x, y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    async function resetStats() {
+      if (!confirm('Reset current session call logs?')) return;
+      await fetch('/api/reset', { method: 'POST' });
+      fetchStats();
+    }
+
+    // Polling loop
+    fetchStats();
+    setInterval(fetchStats, 2500);
+    window.addEventListener('resize', drawLatencyChart);
+  </script>
+</body>
+</html>

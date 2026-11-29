@@ -41,19 +41,24 @@ def is_installed() -> bool:
         return False
 
 
+_START_LOCK = threading.Lock()
+
+
 def is_ready() -> bool:
     """True if openwakeword is installed AND its model files are present on disk.
 
-    This is a cheap, DETERMINISTIC file-existence check. It deliberately does NOT
-    construct a Model to probe readiness — doing that is slow and, worse, can clash
-    with the detector's own Model when it's already running, which intermittently
-    returned False and made the UI flicker to 'not downloaded'. Never raises.
+    This is a cheap, DETERMINISTIC file-existence check using find_spec without
+    importing openwakeword — avoiding slow model loading and multi-threaded
+    circular import collisions at application startup. Never raises.
     """
     if not is_installed():
         return False
     try:
-        import openwakeword
-        models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
+        import importlib.util
+        spec = importlib.util.find_spec("openwakeword")
+        if spec is None or not spec.origin:
+            return False
+        models_dir = Path(spec.origin).resolve().parent / "resources" / "models"
         if not models_dir.is_dir():
             return False
         def _valid(pattern: str) -> bool:
@@ -132,22 +137,24 @@ class WakeWordDetector:
     def start(self) -> bool:
         """Load the model and spawn the inference thread. Returns True on success.
         Safe to call again — a no-op if already running. Never raises."""
-        if self._running:
+        with _START_LOCK:
+            if self._running:
+                return True
+            try:
+                import openwakeword
+                from openwakeword.model import Model
+                self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
+            except Exception as e:
+                self._logger(f"Wake word: could not load model — {e}")
+                self._notify(f"Wake word unavailable ({e}) — use the WAKE NOW button.")
+                self._model = None
+                return False
+            self._running = True
+            self._ready = True
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
+            self._thread.start()
+            self._logger("Wake word: listening for 'Hey Jarvis'.")
             return True
-        try:
-            from openwakeword.model import Model
-            self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
-        except Exception as e:
-            self._logger(f"Wake word: could not load model — {e}")
-            self._notify("Wake word unavailable — use the WAKE NOW button.")
-            self._model = None
-            return False
-        self._running = True
-        self._ready = True
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
-        self._thread.start()
-        self._logger("Wake word: listening for 'Hey Jarvis'.")
-        return True
 
     def stop(self) -> None:
         self._running = False

@@ -764,7 +764,7 @@ def _status_report() -> str:
             f"Files: {files or 'none yet'}. Recent steps: {recent}. "
             f"{('Result: ' + j['result']) if j['result'] else ''} "
             f"Answer the user's question from this in one to three sentences, "
-            f"in their language; do not read paths or this text aloud verbatim.")
+            f"in British English; do not read paths or this text aloud verbatim.")
 
 
 def _resolve_folder(raw: str) -> Path | None:

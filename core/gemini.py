@@ -712,21 +712,55 @@ def call(contents, tier: str = FAST, config=None,
     cl = None
     tried = [m for m in ladder if not _cooling(m)] or list(ladder)
     for model in tried:
+        _t_start = time.monotonic()
         try:
             if model == LIVE:
                 reply = _live_call(contents, config, timeout_ms, resolved_key)
                 if reply is not None:
+                    try:
+                        from core import telemetry
+                        _lat = (time.monotonic() - _t_start) * 1000.0
+                        _txt = getattr(reply, "text", "") or ""
+                        _toks = max(1, len(_txt) // 4)
+                        telemetry.record_call(caller="gemini.live", model="live", prompt_tokens=20, completion_tokens=_toks, latency_ms=_lat, status="ok")
+                    except Exception:
+                        pass
                     return reply
                 raise RuntimeError("the Live turn came back empty")
             if model.startswith(PROVIDER_PREFIX):
-                return _provider_call(model, contents, config, timeout_ms)
+                reply = _provider_call(model, contents, config, timeout_ms)
+                try:
+                    from core import telemetry
+                    _lat = (time.monotonic() - _t_start) * 1000.0
+                    _txt = getattr(reply, "text", "") or ""
+                    _toks = max(1, len(_txt) // 4)
+                    telemetry.record_call(caller="provider", model=model, prompt_tokens=20, completion_tokens=_toks, latency_ms=_lat, status="ok")
+                except Exception:
+                    pass
+                return reply
             if cl is None:
                 cl = client(timeout_ms=timeout_ms, key=resolved_key)
             kwargs = {"model": model, "contents": contents}
             if config is not None:
                 kwargs["config"] = config
-            return cl.models.generate_content(**kwargs)
+            resp = cl.models.generate_content(**kwargs)
+            try:
+                from core import telemetry
+                _lat = (time.monotonic() - _t_start) * 1000.0
+                _meta = getattr(resp, "usage_metadata", None)
+                _pt = getattr(_meta, "prompt_token_count", 0) or 0
+                _ct = getattr(_meta, "candidates_token_count", 0) or 0
+                telemetry.record_call(caller="gemini.rest", model=model, prompt_tokens=_pt, completion_tokens=_ct, latency_ms=_lat, status="ok")
+            except Exception:
+                pass
+            return resp
         except Exception as e:
+            try:
+                from core import telemetry
+                _lat = (time.monotonic() - _t_start) * 1000.0
+                telemetry.record_call(caller="gemini", model=model, latency_ms=_lat, status="error", error=str(e))
+            except Exception:
+                pass
             msg = str(e)
             if is_quota_error(msg):
                 _cool(model)
