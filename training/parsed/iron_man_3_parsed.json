@@ -1,0 +1,651 @@
+{
+  "movie": "Iron Man 3 (2013)",
+  "slug": "iron_man_3",
+  "source_file": "iron_man_3.txt",
+  "scene_count": 9,
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "Stark testing his mk42",
+      "context": "[Flight Test]",
+      "interaction": "tony_jarvis",
+      "notes": [
+        "of gramophone",
+        "stark failed the test of mk42"
+      ],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "46, 47 Sir, please may I request just a few hours to calibrate...",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "No. 48.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "As you wish, Sir. Micro-repeater implant sequence complete. I've also prepared a safety briefing for you to entirely ignore.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Which I will.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, may I remind you that you've been awake for nearly 72 hours?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Focus up, Jarvis drop my needle",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "As always, sir, a great pleasure watching you work.",
+          "cues": [
+            "humor"
+          ]
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Stark testing his mk42 (of gramophone; stark failed the test of mk42)."
+    },
+    {
+      "scene_number": 2,
+      "title": "Anxiety attack",
+      "context": "[Concern / Wellbeing]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Check the heart. Is it the brain?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "No sign of cardiac anomaly or unusual brain activity.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Okay, so I was poisoned?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "My diagnosis is that you've experienced a severe anxiety attack.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Me?",
+          "cues": [
+            "surprised"
+          ]
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Anxiety attack."
+    },
+    {
+      "scene_number": 3,
+      "title": "Investigation",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I've compiled a mandarin database for you, sir, drawn from SHIELD, FBI and CIA intercepts. Initiating virtual crime scene reconstruction.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Okay. what have we got here?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The name is an ancient Chinese war mantle meaning \"advisor to the king.\". South American insurgency tactics. Talks like a Baptist preacher. There's lots of pageantry going on here. lots of theatre. The heat from the blast was in excess of 3000 degrees Celsius. any subject within 12.5 yards were vaporized instantly.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "No bomb parts found in a three-mile radius of the Chinese theatre?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "No, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Any military victims?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Not according to public record, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Bring up the thermogenic signatures again.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The oracle cloud has complete analysis. Accessing satellites. and plotting the last 12 months of thermogenic occurrences now.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Take away everywhere that there's been a mandarin attack. That",
+          "cues": [
+            "points to a data"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Are you sure that's not one of his? It predates any known mandarin attack.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "The incident was the use of a bomb to assist a suicide. Bring her around",
+          "cues": [
+            "to check this one out"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "3000 degrees Celsius.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "That's two military guys. Ever been to Tennessee, Jarvis?",
+          "cues": [
+            "stark talking to himself"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Creating a flight plan for Tennessee.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "ding dong on door",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Are we still at ding-dong? we're supposed to be on total... security lockdown. Come on. I threatened a terrorist. Who is that?",
+          "cues": [
+            "frustrated"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "There's only so much I can do, sir, when you give world's press your home address.",
+          "cues": [
+            "humor"
+          ]
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Investigation."
+    },
+    {
+      "scene_number": 4,
+      "title": "Attack on house",
+      "context": "[Combat / High Load]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Maya Hansen",
+          "text": "Don't take it personally. I don't remember what I had for breakfast.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Gluten-free waffles, sir.",
+          "cues": [
+            "talks in between"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "That's right.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "attack on house",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, Miss Potts is clear of the structure.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, where's my flight power?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Working on it sir, This is a prototype.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, this suit is not combat ready.",
+          "cues": [
+            "stark trying to take helicopters down"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, take a deep breath. Flight power restored.",
+          "cues": [
+            "Jarvis helping to get tony out of water"
+          ]
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Attack on house."
+    },
+    {
+      "scene_number": 5,
+      "title": "Stark went miles away to hide",
+      "context": "[Concern / Wellbeing]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir? Sir!",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "All right, kill the alarm. I got it.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "That's the emergency alert triggered by the power dropping below 5%.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "It's snowing, right? where are we, upstate?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "We are five miles outside of rose hill, Tennessee.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Why? Jarvis. not my idea. What are we doing here? this is thousands of miles away!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I prepared a flight plan. this was the location.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Who asked you? Open the suit.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I... I think I may be malfunctioning, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Open it, J. Maybe I'll just cozy back up for a...",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I actually think I need to sleep now sir.",
+          "cues": [
+            "Jarvis went to sleep due to low power"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis. Don't leave me, buddy.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Stark went miles away to hide."
+    },
+    {
+      "scene_number": 6,
+      "title": "Stark asking JARVIS for update on it",
+      "context": "[System Diagnostics]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, how are we?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "It's totally fine, sir. I seem to do quite well for a stretch, and then at the end of the sentence, I say the wrong cranberry. And, sir, you were right. Once I factored in available air downlink facilities I was able to pinpoint the mandarin's broadcast signal.",
+          "cues": [
+            "humor"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "What are we talking? far east, Europe, north Africa... Iran, Pakistan, Syria? where is it?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Actually, sir, it's in miami.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Okay.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Harley Keener",
+          "text": "Kid, I'm gonna have to walk you through okay, first things first, I need the armor, where are we at with it?",
+          "cues": []
+        },
+        {
+          "speaker": "Harley Keener",
+          "recipient": "Tony Stark",
+          "text": "It's not charging.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Actually, sir, it is charging but the power source is questionable. It may not succeed in revitalizing the mark 42.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Stark asking JARVIS for update on it."
+    },
+    {
+      "scene_number": 7,
+      "title": "Stark getting suit back",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "It's good to be back. hello, by the way.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Hello, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, I have an update from Malibu. The cranes have arrived, and the cellar doors are being cleared as we speak.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "And what about the suit I'm wearing?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The armor is now at 92%.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Stark getting suit back."
+    },
+    {
+      "scene_number": 8,
+      "title": "Stark rescuing hostages",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How many in the air?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Thirteen, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How many can I carry?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Four, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Say, Jarvis, is it time?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The house party protocol, sir?",
+          "cues": [
+            "to call all the suits for the fight"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Correct.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Stark rescuing hostages."
+    },
+    {
+      "scene_number": 9,
+      "title": "Fight scene",
+      "context": "[Combat / High Load]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, target extremis heat signatures. Disable with extreme prejudice.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Yes, Sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "mid fight",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "James Rhodes",
+          "text": "Good evening, Colonel. Can I give you a lift?",
+          "cues": []
+        },
+        {
+          "speaker": "James Rhodes",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Very funny.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, I've located Miss Potts.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "About time.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Mark 42, inbound.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I'll be damned. The prodigal son returns.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, do me a favor and blow mark 42.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Pepper Potts",
+          "text": "I'm going to shave them down a little bit.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis. hey.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "All wrapped up here, sir. Will there be anything else?",
+          "cues": [
+            "eliminated all the extremis"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "You know what to do.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The clean slate protocol, Sir?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Screw it, it's Christmas. Yes, yes.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 3 (2013) — Fight scene."
+    }
+  ]
+}

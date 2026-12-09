@@ -23,6 +23,40 @@ import psutil
 # Before any Qt import: Qt's video backend prints signed stream URLs otherwise.
 os.environ.setdefault("QT_LOGGING_RULES", "qt.multimedia.*=false")
 
+if sys.platform == "win32" and getattr(sys, "frozen", False):
+    import ctypes as _ctypes
+    _base_dir = Path(sys.executable).parent
+    _meipass = Path(getattr(sys, "_MEIPASS", _base_dir))
+    for _d in [
+        _base_dir,
+        _base_dir / "_internal",
+        _base_dir / "_internal" / "PyQt6" / "Qt6" / "bin",
+        _base_dir / "_internal" / "PyQt6" / "Qt6" / "plugins" / "platforms",
+        _meipass,
+        _meipass / "PyQt6" / "Qt6" / "bin",
+        _meipass / "PyQt6" / "Qt6" / "plugins" / "platforms",
+    ]:
+        if _d.is_dir():
+            try:
+                os.add_dll_directory(str(_d))
+            except Exception:
+                pass
+            os.environ["PATH"] = str(_d) + os.pathsep + os.environ.get("PATH", "")
+    for _qt_bin in [_meipass / "PyQt6" / "Qt6" / "bin", _base_dir / "_internal" / "PyQt6" / "Qt6" / "bin"]:
+        if _qt_bin.is_dir():
+            try:
+                _ctypes.windll.kernel32.SetDllDirectoryW(str(_qt_bin))
+            except Exception:
+                pass
+            break
+    for _plugins_dir in [_meipass / "PyQt6" / "Qt6" / "plugins", _base_dir / "_internal" / "PyQt6" / "Qt6" / "plugins"]:
+        if _plugins_dir.is_dir():
+            os.environ["QT_PLUGIN_PATH"] = str(_plugins_dir)
+            os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = str(_plugins_dir / "platforms")
+            break
+    os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+
+from PyQt6.QtCore import qInstallMessageHandler
 from PyQt6.QtWidgets import QApplication
 
 from gui import hud as _gui_hud
@@ -97,16 +131,99 @@ def _apply_ui_scale() -> None:
         os.environ["QT_SCALE_FACTOR"] = f"{scale:.2f}"
 
 
+def _write_qt_error_log(lines: list[str]) -> Path | None:
+    try:
+        log_dir = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "JARVIS"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "qt_startup_error.log"
+        log_path.write_text("\n".join(lines), encoding="utf-8")
+        return log_path
+    except Exception:
+        return None
+
+
+def _preflight_qt_platform() -> None:
+    """Verify qwindows.dll loads cleanly on frozen Windows builds and capture any error."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    import ctypes
+    base_dir = Path(sys.executable).parent
+    meipass = Path(getattr(sys, "_MEIPASS", base_dir))
+    qt_bin = next((d for d in [meipass / "PyQt6" / "Qt6" / "bin", base_dir / "_internal" / "PyQt6" / "Qt6" / "bin"] if d.is_dir()), None)
+    qwin = next((p for p in [
+        meipass / "PyQt6" / "Qt6" / "plugins" / "platforms" / "qwindows.dll",
+        base_dir / "_internal" / "PyQt6" / "Qt6" / "plugins" / "platforms" / "qwindows.dll",
+    ] if p.is_file()), None)
+    if qt_bin is not None:
+        try:
+            ctypes.windll.kernel32.SetDllDirectoryW(str(qt_bin))
+        except Exception:
+            pass
+    if qwin is None:
+        return
+    try:
+        ctypes.WinDLL(str(qwin))
+    except OSError as exc:
+        sys32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        check_dlls = [
+            ("Qt6Core.dll", qt_bin / "Qt6Core.dll" if qt_bin else None),
+            ("Qt6Gui.dll", qt_bin / "Qt6Gui.dll" if qt_bin else None),
+            ("vcruntime140.dll", base_dir / "vcruntime140.dll"),
+            ("vcruntime140_1.dll", base_dir / "vcruntime140_1.dll"),
+            ("msvcp140.dll", base_dir / "msvcp140.dll"),
+            ("icuuc.dll", sys32 / "icuuc.dll"),
+            ("d3d9.dll", sys32 / "d3d9.dll"),
+            ("d3d12.dll", sys32 / "d3d12.dll"),
+        ]
+        diag = [
+            f"qwindows.dll failed to load: {qwin}",
+            f"WinError {getattr(exc, 'winerror', '?')}: {exc}",
+            f"QT_PLUGIN_PATH={os.environ.get('QT_PLUGIN_PATH', '')}",
+            f"QT_QPA_PLATFORM_PLUGIN_PATH={os.environ.get('QT_QPA_PLATFORM_PLUGIN_PATH', '')}",
+        ]
+        for label, p in check_dlls:
+            diag.append(f"  {label}: {'OK' if (p and p.is_file()) else 'MISSING'} ({p})")
+        log_path = _write_qt_error_log(diag)
+        msg = (
+            f"JARVIS could not load the Windows display plugin (qwindows.dll).\n\n"
+            f"Error: {exc}\n\n"
+            f"If this persists, install the Microsoft Visual C++ 2015-2022 Redistributable (x64)."
+        )
+        if log_path:
+            msg += f"\n\nDiagnostics saved to:\n{log_path}"
+        try:
+            ctypes.windll.user32.MessageBoxW(None, msg, "JARVIS — Qt Startup Diagnostic", 0x10)
+        except Exception:
+            pass
+
+
 class JarvisUI:
     def __init__(self, face_path: str, size=None):
         _apply_ui_scale()
+        _preflight_qt_platform()
         if sys.platform == "win32":
             try:
                 import ctypes
                 ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("jarvis.hud.app.1.0")
             except Exception:
                 pass
-        self._app = QApplication.instance() or QApplication(sys.argv)
+        _qt_msgs: list[str] = []
+
+        def _qt_msg_hook(mode, ctx, text):
+            _qt_msgs.append(f"[{mode.name if hasattr(mode, 'name') else mode}] {text}")
+            if "could not be initialized" in text.lower() or "fatal" in str(mode).lower():
+                _write_qt_error_log([
+                    f"QT_PLUGIN_PATH={os.environ.get('QT_PLUGIN_PATH', '')}",
+                    f"QT_QPA_PLATFORM_PLUGIN_PATH={os.environ.get('QT_QPA_PLATFORM_PLUGIN_PATH', '')}",
+                    f"QT_QPA_PLATFORM={os.environ.get('QT_QPA_PLATFORM', '')}",
+                    *(_qt_msgs[-30:]),
+                ])
+
+        qInstallMessageHandler(_qt_msg_hook)
+        try:
+            self._app = QApplication.instance() or QApplication(sys.argv)
+        finally:
+            qInstallMessageHandler(None)
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
         self.root = _RootShim(self._app)
@@ -132,6 +249,14 @@ class JarvisUI:
     @on_text_command.setter
     def on_text_command(self, cb):
         self._win.on_text_command = cb
+
+    @property
+    def should_redact_input(self):
+        return self._win.should_redact_input
+
+    @should_redact_input.setter
+    def should_redact_input(self, cb):
+        self._win.should_redact_input = cb
 
     @property
     def on_remote_clicked(self):
@@ -213,6 +338,14 @@ class JarvisUI:
     @wake_get_state.setter
     def wake_get_state(self, cb):
         self._win.wake_get_state = cb
+
+    @property
+    def on_clap_toggle(self):
+        return self._win.on_clap_toggle
+
+    @on_clap_toggle.setter
+    def on_clap_toggle(self, cb):
+        self._win.on_clap_toggle = cb
 
     def set_audio_level(self, level: float) -> None:
         """Thread-safe: feed a 0.0–1.0 live audio level to the HUD waveform.

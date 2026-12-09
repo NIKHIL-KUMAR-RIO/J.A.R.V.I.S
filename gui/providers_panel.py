@@ -103,8 +103,8 @@ class ProvidersOverlay(_HudOverlay):
     def __init__(self, parent=None):
         super().__init__(parent)
         # Imported HERE, on the click — never at startup. See the class docstring.
-        from memory.config_manager import (get_coding_provider, get_pipeline,
-                                           get_provider_config,
+        from memory.config_manager import (get_coding_provider, get_gemini_key,
+                                           get_pipeline, get_provider_config,
                                            get_provider_mode, get_sidecar_first,
                                            get_sidecar_provider)
         from providers import registry
@@ -226,6 +226,8 @@ class ProvidersOverlay(_HudOverlay):
         self._sidecar = self._normalise(get_sidecar_provider(), "llm")
         self._coding = self._normalise(get_coding_provider(), "llm")
         self._sidecar_first = get_sidecar_first()
+        self._gemini_key_val = str(get_gemini_key() or "")
+        self._gemini_key_input = None
         self._rebuild_body()
 
         outer.addWidget(self._footer)
@@ -599,6 +601,7 @@ class ProvidersOverlay(_HudOverlay):
         self._clear(self._body_lay)
         self._edits.clear()
         self._status.clear()
+        self._gemini_key_input = None
 
         if self._mode == "pipeline":
             for slot, num, name, what in self._SLOTS:
@@ -606,9 +609,29 @@ class ProvidersOverlay(_HudOverlay):
         else:
             w, lay = self._box([])
             lay.addWidget(self._label(
-                "Nothing to set up. Your voice goes to Gemini and comes back as "
-                "speech over one connection, with the transcript and every tool "
-                "call on the same wire.", 8, C.TEXT_DIM))
+                "Your voice goes to Gemini and comes back as speech over one "
+                "connection, with the transcript and every tool call on the same wire.",
+                8, C.TEXT_DIM))
+            lay.addWidget(self._label("GEMINI API KEY", 7, C.TEXT_DIM, bold=True))
+            krow = QHBoxLayout(); krow.setSpacing(6)
+            kinp = self._line(self._gemini_key_val)
+            kinp.setEchoMode(QLineEdit.EchoMode.Password)
+            kinp.setPlaceholderText("AIza… (enter or update your Gemini API key)")
+            krow.addWidget(kinp, 1)
+            eye = self._btn("👁", lambda: kinp.setEchoMode(
+                QLineEdit.EchoMode.Normal
+                if kinp.echoMode() == QLineEdit.EchoMode.Password
+                else QLineEdit.EchoMode.Password))
+            eye.setFixedSize(32, 27)
+            krow.addWidget(eye)
+            kholder = QWidget()
+            kholder.setStyleSheet("background: transparent; border: none;")
+            kholder.setLayout(krow)
+            lay.addWidget(kholder)
+            self._gemini_key_input = kinp
+            lay.addWidget(self._label(
+                "Saved from initial setup. Enter or update your key here if you "
+                "skipped setup or need to replace an invalid key.", 7, C.TEXT_DIM))
             lay.addWidget(self._label(
                 "Pick MY OWN SETUP above to run it on your own machine, or "
                 "through another company's model.", 7, C.TEXT_DIM))
@@ -799,6 +822,8 @@ class ProvidersOverlay(_HudOverlay):
             w.setEditable(f.key in ("base_url", "model", "voice_id"))
             if w.isEditable():
                 w.lineEdit().setStyleSheet(f"color: {C.TEXT}; background: transparent;")
+                if f.hint:
+                    w.lineEdit().setPlaceholderText(f.hint[:64])
             if value:
                 j = w.findData(str(value))
                 if j < 0:
@@ -807,6 +832,9 @@ class ProvidersOverlay(_HudOverlay):
                 w.setCurrentIndex(j)
                 if w.isEditable():
                     w.setCurrentText(str(value))
+            elif w.isEditable():
+                w.setCurrentIndex(-1)
+                w.setCurrentText("")
             return w
         if f.kind == "bool":
             w = self._combo()
@@ -1020,6 +1048,11 @@ class ProvidersOverlay(_HudOverlay):
 
         Without it, changing the speech engine wiped an API key somebody had
         just entered into the box above."""
+        if getattr(self, "_gemini_key_input", None) is not None:
+            try:
+                self._gemini_key_val = self._gemini_key_input.text().strip()
+            except RuntimeError:
+                pass
         from memory.config_manager import save_provider_config
         for pid in list(self._edits):
             try:
@@ -1131,7 +1164,21 @@ class ProvidersOverlay(_HudOverlay):
         threading.Thread(target=work, daemon=True).start()
 
     def _apply(self) -> None:
-        from memory.config_manager import save_providers
+        from memory.config_manager import get_gemini_key, save_api_keys, save_providers
+
+        if getattr(self, "_gemini_key_input", None) is not None:
+            try:
+                self._gemini_key_val = self._gemini_key_input.text().strip()
+            except RuntimeError:
+                pass
+        new_gkey = (self._gemini_key_val or "").strip()
+        if new_gkey != str(get_gemini_key() or "").strip():
+            save_api_keys(new_gkey)
+            try:
+                from core import gemini as _gemini
+                _gemini.api_key(refresh=True)
+            except Exception:
+                pass
 
         # ONE write, not five. See save_providers for what the five cost.
         creds = {sid: self._values(sid) for sid in list(self._edits)}
@@ -1172,11 +1219,13 @@ class ProvidersOverlay(_HudOverlay):
     @staticmethod
     def _engine_fingerprint() -> str:
         """Everything the conversation engine is built from, as one string."""
-        from memory.config_manager import (get_pipeline, get_provider_config,
+        from memory.config_manager import (get_gemini_key, get_pipeline,
+                                           get_provider_config,
                                            get_provider_mode)
         mode, pipe = get_provider_mode(), dict(get_pipeline())
         used = {sid: get_provider_config(sid) for sid in pipe.values() if sid} \
             if mode == "pipeline" else {}
-        return json.dumps([mode, pipe, used], sort_keys=True, default=str)
+        return json.dumps([mode, pipe, used, str(get_gemini_key() or "")],
+                          sort_keys=True, default=str)
 
 

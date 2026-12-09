@@ -30,9 +30,14 @@ def main():
     print("  J.A.R.V.I.S — BIOMETRIC FACE ENROLLMENT")
     print("=" * 72)
 
-    # Prompt user for their name or title
-    user_name = input("\nEnter your identity name (default: Nikhil): ").strip() or "Nikhil"
-    print(f"  Biometric Identity: {user_name} (JARVIS will address you as: Sir)")
+    # Prompt user for their name or title (defaulting to configured user_name or 'User')
+    try:
+        from memory.config_manager import get_user_name
+        default_name = str(get_user_name() or "").strip() or "User"
+    except Exception:
+        default_name = "User"
+    user_name = input(f"\nEnter your identity name (default: {default_name}): ").strip() or default_name
+    print(f"  Biometric Identity: {user_name}")
 
     print(f"\n[1/3] Initializing local neural models (YuNet + SFace)...")
     try:

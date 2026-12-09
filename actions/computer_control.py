@@ -60,7 +60,11 @@ def _get_os() -> str:
 
 
 def _get_api_key() -> str:
-    return _load_config().get("gemini_api_key", "")
+    try:
+        from core import secretstore
+        return secretstore.reveal(str(_load_config().get("gemini_api_key", "") or ""), "gemini_api_key")
+    except Exception:
+        return ""
 
 _SAFE_SCREENSHOT_ROOTS = (
     Path.home(),
@@ -679,7 +683,11 @@ TOOL = {
         "Direct computer control: type, click, hotkeys, scroll, move mouse, "
         "screenshots, find elements on screen, and CLOSE an application. "
         "Use action='close_app' with 'app_name' whenever the user asks to "
-        "close, quit or exit a program - 'close Spotify', 'quit Chrome'. "
+        "close, quit or exit a program - 'close Spotify', 'quit Chrome', "
+        "'Ferme Steam', 'Schließ Word', 'Discord'u kapat' - in any language. "
+        "Closing a program is ALWAYS this tool, even when a plugin deals with "
+        "that program (a game updater for Steam, a music plugin for Spotify): "
+        "those plugins do their own jobs, they do not close the program. "
         "Always name the application in 'app_name'; there is no action that "
         "closes 'whatever is in front', because that is usually the assistant. "
         "To OPEN an application use the open_app tool instead. "

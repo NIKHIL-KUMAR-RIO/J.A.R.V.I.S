@@ -112,7 +112,8 @@ class AudioCameraDialog(QDialog):
         self.setFixedSize(520, 480)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.config_path = config_path or Path("config") / "api_keys.json"
+        from gui.theme import CONFIG_DIR
+        self.config_path = config_path or (CONFIG_DIR / "api_keys.json")
 
         self._init_ui()
         self._load_current_settings()

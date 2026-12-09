@@ -133,12 +133,10 @@ CATALOG = (
      "values": {"base_url": PRESETS["Jan"], **_LOCAL}},
     {"id": "gemini",     "label": "Google Gemini",
      "note": "cloud · leave the key empty to use your Gemini key", "local": False,
-     "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD,
-                "model": "gemini-3.5-flash"}},
+     "values": {"base_url": PRESETS["Google Gemini"], **_CLOUD}},
     {"id": "minimax",    "label": "MiniMax",
      "note": "cloud · needs a key", "local": False,
-     "values": {"base_url": PRESETS["MiniMax"], **_CLOUD,
-                "model": "MiniMax-M3.1-Flash"}},
+     "values": {"base_url": PRESETS["MiniMax"], **_CLOUD}},
     {"id": "groq",       "label": "Groq",
      "note": "cloud · very fast · free tier", "local": False,
      "values": {"base_url": PRESETS["Groq"], **_CLOUD}},
@@ -310,9 +308,15 @@ class _ToolCallBuffer:
     def feed(self, deltas: list) -> None:
         for d in deltas or []:
             idx = d.get("index", 0)
-            slot = self._slots.setdefault(idx, {"id": "", "name": "", "args": ""})
+            slot = self._slots.setdefault(
+                idx, {"id": "", "name": "", "args": "", "thought_signature": ""})
             if d.get("id"):
                 slot["id"] = d["id"]
+            extra = d.get("extra_content") or {}
+            google = extra.get("google") if isinstance(extra, dict) else None
+            signature = google.get("thought_signature") if isinstance(google, dict) else None
+            if isinstance(signature, str) and signature:
+                slot["thought_signature"] = signature
             fn = d.get("function") or {}
             if fn.get("name"):
                 slot["name"] += fn["name"]
@@ -342,7 +346,8 @@ class _ToolCallBuffer:
             if not isinstance(args, dict):
                 args = {"value": args}
             calls.append(FunctionCall(id=slot["id"] or f"call_{idx}",
-                                      name=slot["name"], args=args))
+                                      name=slot["name"], args=args,
+                                      thought_signature=slot["thought_signature"]))
         self._slots.clear()
         return calls
 
@@ -564,6 +569,8 @@ class OpenAICompatLLM:
     def models(self, timeout: float = 8.0) -> list[str]:
         """What this endpoint offers, so the panel can present a list instead of
         asking someone to type a model name exactly right."""
+        if "generativelanguage.googleapis.com" in self.base and not self.key:
+            raise RuntimeError("Add a Gemini API key first, then press REFRESH.")
         with self._httpx.Client(timeout=timeout,
                                 trust_env=self._trust_env) as cl:
             r = cl.get(f"{self.base}/models", headers=self._headers())
@@ -730,7 +737,7 @@ PROVIDER = {
     "needs": (
         Field("base_url", "Address", kind="choice",
               choices=tuple(PRESETS.values()),
-              default=PRESETS["Ollama"],
+              default="",
               hint="A preset, or any address serving /v1/chat/completions"),
         # A choice rather than free text, even though the list starts empty:
         # LIST fills it from the endpoint itself, and the panel keeps a choice

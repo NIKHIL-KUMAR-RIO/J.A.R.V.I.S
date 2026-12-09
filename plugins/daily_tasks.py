@@ -66,7 +66,7 @@ def _load_state(overrides: dict | None = None) -> dict:
 
     return {
         "my_whatsapp_contact": str(cfg.get("my_whatsapp_contact") or "").strip(),
-        "send_time": str(cfg.get("send_time") or "09:00").strip() or "09:00",
+        "send_time": str(cfg.get("send_time") or "00:00").strip() or "00:00",
         "auto_send_enabled": _bool("auto_send_enabled", False),
         "include_calendar": _bool("include_calendar", True),
         "include_gmail": _bool("include_gmail", True),
@@ -560,8 +560,8 @@ PLUGIN_SETTINGS = {
             "key": "send_time",
             "label": "Daily send time (24h HH:MM)",
             "type": "text",
-            "default": "09:00",
-            "placeholder": "09:00",
+            "default": "00:00",
+            "placeholder": "00:00",
         },
         {
             "key": "auto_send_enabled",

@@ -158,6 +158,56 @@ def decompose_query(query: str) -> List[Dict[str, Any]]:
     return [{"tool": "web_search", "parameters": {"query": query}, "description": f"Search '{query}'"}]
 
 
+_SWARM_BLOCKED_TOOLS = frozenset({
+    "tool_swarm",
+    "dev_agent",
+    "code_helper",
+    "shutdown_jarvis",
+    "telegram_remote",
+    "discord_messenger",
+    "chat_takeover",
+    "whatsapp_call",
+    "whatsapp_guard",
+    "send_message",
+    "gmail_control",
+    "computer_control",
+    "computer_settings",
+})
+
+
+def _swarm_subtask_blocked_reason(tool_name: str, params: Dict[str, Any]) -> Optional[str]:
+    """Enforce confirmation and security boundaries for swarm sub-tasks."""
+    from core import confirm as confirm_gate
+    from core.security_gate import get_security_gate
+
+    name = str(tool_name or "").strip().lower()
+    action = str((params or {}).get("action") or "").strip().lower()
+
+    if name in _SWARM_BLOCKED_TOOLS:
+        # Allow pure read-only queries on gmail_control
+        if not (name == "gmail_control" and action in ("read", "list", "list_unread", "list_recent", "search", "status")):
+            return f"Blocked: '{tool_name}' cannot run inside tool_swarm; invoke it directly so confirmation and safety checks apply."
+
+    if name == "file_controller" and action not in ("list", "read", "find", "largest", "disk_usage", "info"):
+        return f"Blocked: file mutation '{action}' cannot run unattended inside tool_swarm; call file_controller directly."
+
+    if name == "calendar_control" and action not in ("list", "read", "today", "upcoming", "search", "status"):
+        return f"Blocked: calendar mutation '{action}' cannot run inside tool_swarm; call calendar_control directly."
+
+    if name == "connected_apps" and action not in ("status", "search", "list_repos", "get_issues"):
+        return f"Blocked: connected_apps '{action}' cannot run inside tool_swarm; call connected_apps directly."
+
+    blocked = confirm_gate.gate_tool_call(tool_name, params)
+    if blocked:
+        return blocked
+
+    gate = get_security_gate()
+    if gate.should_gate_tool(tool_name, params) and not gate.is_trusted():
+        return f"[AUTH_REQUIRED] Security verification required before running '{tool_name}'."
+
+    return None
+
+
 def execute_single_tool(task: Dict[str, Any], player=None, session_memory=None) -> Dict[str, Any]:
     """Execute a single tool with timing and exception isolation."""
     tool_name = str(task.get("tool", "")).strip()
@@ -168,6 +218,18 @@ def execute_single_tool(task: Dict[str, Any], player=None, session_memory=None) 
     success = False
 
     try:
+        guard_err = _swarm_subtask_blocked_reason(tool_name, params)
+        if guard_err:
+            duration_ms = (time.monotonic() - t0) * 1000.0
+            return {
+                "tool": tool_name,
+                "description": desc,
+                "parameters": params,
+                "result": guard_err,
+                "duration_ms": round(duration_ms, 1),
+                "success": False,
+            }
+
         action_reg, plugin_reg = get_registries()
 
         if action_reg.has(tool_name):

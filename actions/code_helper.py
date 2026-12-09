@@ -1,9 +1,14 @@
+import json
+import os
+import re
 import subprocess
 import sys
-import json
-import re
+import tempfile
 import time
 from pathlib import Path
+
+from core import confirm as confirm_gate
+from core import gemini
 
 
 def get_base_dir():
@@ -15,15 +20,58 @@ BASE_DIR           = get_base_dir()
 API_CONFIG_PATH    = BASE_DIR / "config" / "api_keys.json"
 DESKTOP            = Path.home() / "Desktop"
 MAX_BUILD_ATTEMPTS = 3
-# Model choice lives in core/gemini.py, and so does the timeout and the
-# fallback ladder. Writing a model name here is what left this file hanging
-# forever whenever that one alias was unwell.
-from core import gemini
+_SAFE_CODE_ROOTS   = (
+    DESKTOP,
+    Path.home() / "Documents",
+    Path.home() / "Downloads",
+    Path(tempfile.gettempdir()),
+)
+_BLOCKED_NAMES     = {
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
+    "api_keys.json", "secure_credentials.enc", "cloud_vault.key", "mcp_servers.json",
+}
+
+
+def _is_safe_path(target: Path) -> bool:
+    """Restrict code_helper file I/O and execution to safe user code directories."""
+    try:
+        resolved = target.resolve()
+    except Exception:
+        return False
+    parts_low = {p.lower() for p in resolved.parts}
+    if parts_low & _BLOCKED_NAMES:
+        return False
+    for protected in (BASE_DIR / "config", BASE_DIR / "memory"):
+        try:
+            pr = protected.resolve()
+            if resolved == pr or resolved.is_relative_to(pr):
+                return False
+        except Exception:
+            pass
+    for root in _SAFE_CODE_ROOTS:
+        try:
+            rr = root.resolve()
+            if resolved == rr or resolved.is_relative_to(rr):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    try:
+        from memory.config_manager import get_gemini_key
+        k = get_gemini_key()
+        if k:
+            return k
+    except Exception:
+        pass
+    try:
+        from core import secretstore
+        raw = str(json.loads(API_CONFIG_PATH.read_text(encoding="utf-8")).get("gemini_api_key") or "")
+        return secretstore.reveal(raw, "gemini_api_key")
+    except Exception:
+        return ""
 
 
 def _get_gemini(tier: str = gemini.SMART):
@@ -67,6 +115,8 @@ def _read_file(file_path: str) -> tuple[str, str]:
     if not file_path:
         return "", "No file path provided."
     p = Path(file_path)
+    if not _is_safe_path(p):
+        return "", f"Access denied (outside allowed code folders): {file_path}"
     if not p.exists():
         return "", f"File not found: {file_path}"
     try:
@@ -75,7 +125,16 @@ def _read_file(file_path: str) -> tuple[str, str]:
         return "", f"Could not read file: {e}"
 
 
-def _save_file(path: Path, content: str) -> str:
+def _save_file(path: Path, content: str, confirm_overwrite: bool = True) -> str:
+    if not _is_safe_path(path):
+        return f"Access denied (outside allowed code folders): {path}"
+    if confirm_overwrite and path.exists():
+        blocked = confirm_gate.require_message_confirmation(
+            f"code_write:{path.resolve()}",
+            f"overwrite existing file {path.name}",
+        )
+        if blocked:
+            return blocked
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
@@ -184,7 +243,9 @@ Code:"""
     response = model.generate_content(prompt)
     code     = _clean_code(response.text)
     path     = _resolve_save_path(output_path, lang)
-    _save_file(path, code)
+    status   = _save_file(path, code)
+    if status.startswith(("Access denied", "[CONFIRMATION_")):
+        raise RuntimeError(status)
     return code, path
 
 
@@ -208,13 +269,23 @@ Fixed code:"""
     return _clean_code(response.text)
 
 
-def _run_file(path: Path, args: list, timeout: int) -> str:
+def _run_file(path: Path, args: list, timeout: int, require_confirm: bool = True) -> str:
+    if not _is_safe_path(path):
+        return f"Access denied (outside allowed code folders): {path}"
+    if require_confirm:
+        blocked = confirm_gate.require_message_confirmation(
+            f"code_run:{path.resolve()}",
+            f"execute script {path.name}",
+        )
+        if blocked:
+            return blocked
+
     interpreters = {
         ".py":  [sys.executable],
         ".js":  ["node"],
         ".ts":  ["ts-node"],
         ".sh":  ["bash"],
-        ".ps1": ["powershell", "-File"],
+        ".ps1": ["powershell", "-NoProfile", "-File"],
         ".rb":  ["ruby"],
         ".php": ["php"],
     }
@@ -222,33 +293,16 @@ def _run_file(path: Path, args: list, timeout: int) -> str:
     if not interp:
         return f"No interpreter for {path.suffix}."
 
+    cli_args = [str(a) for a in args] if isinstance(args, list) else ([str(args)] if args else [])
     try:
         result = subprocess.run(
-            interp + [str(path)] + (args or []),
+            interp + [str(path)] + cli_args,
             capture_output=True, text=True,
             encoding="utf-8", errors="replace",
             timeout=timeout, cwd=str(path.parent)
         )
         output = result.stdout.strip()
         error  = result.stderr.strip()
-
-        # Self-healing: auto-install missing packages and retry immediately
-        if error and ("modulenotfounderror" in error.lower() or "no module named" in error.lower()):
-            try:
-                from core.self_healing import _extract_missing_module, _try_pip_install
-                pkg = _extract_missing_module(error)
-                if pkg and _try_pip_install(pkg):
-                    print(f"[Code] 🩹 Re-running {path.name} after auto-installing {pkg}...")
-                    result = subprocess.run(
-                        interp + [str(path)] + (args or []),
-                        capture_output=True, text=True,
-                        encoding="utf-8", errors="replace",
-                        timeout=timeout, cwd=str(path.parent)
-                    )
-                    output = result.stdout.strip()
-                    error  = result.stderr.strip()
-            except Exception:
-                pass
 
         parts  = []
         if output: parts.append(f"Output:\n{output}")
@@ -287,6 +341,8 @@ def _build(description, language, output_path, args, timeout, speak=None, player
             player.write_log(f"[Code] Attempt {attempt}...")
 
         last_output = _run_file(path, args, timeout)
+        if last_output.startswith(("[CONFIRMATION_", "Access denied")):
+            return last_output
 
         if not _has_error(last_output):
             msg = (
@@ -303,7 +359,7 @@ def _build(description, language, output_path, args, timeout, speak=None, player
 
         try:
             code = _fix_code(code, last_output, description)
-            _save_file(path, code)
+            _save_file(path, code, confirm_overwrite=False)
         except Exception as e:
             msg = f"Could not fix code on attempt {attempt}: {e}"
             if speak: speak(msg)

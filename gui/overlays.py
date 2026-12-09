@@ -608,7 +608,17 @@ class PluginManagerOverlay(QWidget):
         btn = QPushButton()
         btn.setFixedSize(72, 24)
         btn.setFont(hud_font(7, QFont.Weight.Bold))
-        if not p["valid"]:
+        if p.get("builtin"):
+            btn.setText("BUILT IN")
+            btn.setEnabled(False)
+            lbl.setText(p["name"])
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: transparent; color: {C.PRI};
+                    border: 1px solid {C.BORDER_A}; border-radius: 3px;
+                }}
+            """)
+        elif not p["valid"]:
             btn.setText("BROKEN")
             btn.setEnabled(False)
             btn.setStyleSheet(f"""
@@ -1941,5 +1951,29 @@ class RemoteKeyOverlay(QWidget):
         self._ctimer.stop()
         self.hide()
         self.closed.emit()
+
+
+# ── Mark 58: HUD corner-bracket decorator on pop-ups (active in deck mode) ───
+from gui.widgets import FrameDecor as _FrameDecor  # noqa: E402
+
+
+def _framed(cls):
+    """Give every new instance of `cls` the optional Mark 58 FrameDecor."""
+    original = cls.__init__
+
+    def __init__(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        try:
+            _FrameDecor(self)
+        except Exception as e:
+            print(f"[HUD] frame not added to {cls.__name__}: {e}")
+    __init__.__wrapped__ = original
+    cls.__init__ = __init__
+    return cls
+
+
+for _cls in (SetupOverlay, CustomizeOverlay, PluginManagerOverlay, ConfirmBanner,
+             AudioDeviceOverlay, MemoryOverlay, PluginSettingsOverlay, RemoteKeyOverlay):
+    _framed(_cls)
 
 

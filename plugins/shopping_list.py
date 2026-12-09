@@ -13,9 +13,15 @@ names are stored exactly as spoken).
 
 import json
 import re
+import sys
 from pathlib import Path
 
-STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "shopping_list.json"
+_BASE_DIR = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
+STATE_FILE = _BASE_DIR / "memory" / "shopping_list.json"
 
 PLUGIN = {
     "name": "shopping_list",

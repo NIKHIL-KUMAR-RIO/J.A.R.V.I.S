@@ -70,11 +70,11 @@ def get_guide_html() -> str:
 
 <h2>The CONTROLS menu (next to ⚙)</h2>
 <ul>
-    <li><b>WAKE WORD:</b> listening for "Hey Jarvis" on or off. <b>SLEEP NOW</b> pauses listening until you wake it.</li>
+    <li><b>WAKE WORD:</b> listening for "Hey Jarvis" on or off. <b>CLAP WAKE:</b> lets you clap twice to wake JARVIS alongside "Hey Jarvis". <b>SLEEP NOW</b> pauses listening until you wake it.</li>
     <li><b>PUSH-TO-TALK:</b> the microphone opens only while you hold a key.</li>
     <li><b>TALK OVER IT:</b> start speaking while it talks and it stops to listen. Best with headphones.</li>
     <li><b>MORNING BRIEF:</b> a short spoken briefing when JARVIS starts.</li>
-    <li><b>HUD:</b> the animated face or the reactor core in the middle of the screen.</li>
+    <li><b>HUD:</b> the orb, animated face, or Living Deck (Mark 58) in the middle of the screen.</li>
     <li><b>FULLSCREEN (F11):</b> fill the screen.</li>
 </ul>
 

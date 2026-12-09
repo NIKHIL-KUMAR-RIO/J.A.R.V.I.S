@@ -1,6 +1,8 @@
 import os
 import shutil
+import subprocess
 import platform
+import tempfile
 from pathlib import Path
 from datetime import datetime
 
@@ -10,6 +12,7 @@ try:
 except ImportError:
     _SEND2TRASH = False
 
+from core import confirm as confirm_gate
 from core.undo import push_undo
 
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
@@ -90,15 +93,42 @@ def _restore_from_trash(original: Path) -> str:
             f"automatically, but it is there and can be restored by hand.")
 
 
+_APP_ROOT = Path(__file__).resolve().parent.parent
 _SAFE_ROOTS: list[Path] = [
     Path.home(),
     Path(r"S:\Projects"),
+    Path(tempfile.gettempdir()),
 ]
+_BLOCKED_SEGMENTS = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"}
+_BLOCKED_FILENAMES = {"api_keys.json", "secure_credentials.enc", "cloud_vault.key", "mcp_servers.json"}
 
 def _is_safe_path(target: Path) -> bool:
-    """Is the given path inside _SAFE_ROOTS? If not, reject the operation."""
+    """Is the given path inside _SAFE_ROOTS and not a protected secret/config store?"""
     try:
         resolved = target.resolve()
+        temp_root = Path(tempfile.gettempdir()).resolve()
+        in_temp = resolved == temp_root or resolved.is_relative_to(temp_root)
+
+        if resolved.name.lower() in _BLOCKED_FILENAMES:
+            return False
+        if {p.lower() for p in resolved.parts} & _BLOCKED_SEGMENTS:
+            return False
+        for protected in (_APP_ROOT / "config", _APP_ROOT / "memory"):
+            pr = protected.resolve()
+            if resolved == pr or resolved.is_relative_to(pr):
+                return False
+        if not in_temp:
+            appdata = Path.home() / "AppData"
+            for cred_sub in (
+                appdata / "Roaming",
+                appdata / "Local" / "Google",
+                appdata / "Local" / "Microsoft",
+                appdata / "Local" / "Mozilla",
+            ):
+                cr = cred_sub.resolve()
+                if resolved == cr or resolved.is_relative_to(cr):
+                    return False
+
         return any(
             resolved == root.resolve() or resolved.is_relative_to(root.resolve())
             for root in _SAFE_ROOTS
@@ -177,6 +207,17 @@ def _resolve_path(raw: str) -> Path:
 
     return Path(raw).expanduser()
 
+
+def _target_path(path: str, name: str = "") -> Path:
+    """Resolve `path` and optional `name` without duplicating a trailing filename."""
+    base = _resolve_path(path)
+    clean_name = (name or "").strip()
+    if not clean_name:
+        return base
+    if base.name.lower() == Path(clean_name).name.lower():
+        return base
+    return base / clean_name
+
 def _format_size(b: int) -> str:
     for unit in ["B", "KB", "MB", "GB", "TB"]:
         if b < 1024:
@@ -227,14 +268,45 @@ def list_files(path: str = "desktop", show_hidden: bool = False) -> str:
         return f"Error listing files: {e}"
 
 
+def open_folder(path: str = "desktop", name: str = "") -> str:
+    """Open an existing directory in the OS file manager (File Explorer on Windows)."""
+    try:
+        target = _target_path(path, name)
+        if not _is_safe_path(target):
+            return f"Access denied: {target}"
+        if not target.exists():
+            return f"Path not found: {target}"
+        if not target.is_dir():
+            return f"Not a directory: {target}"
+
+        resolved = str(target.resolve())
+        if _OS == "Windows":
+            os.startfile(resolved)
+        elif _OS == "Darwin":
+            subprocess.Popen(["open", resolved])
+        else:
+            subprocess.Popen(["xdg-open", resolved])
+        return f"Opened folder in File Explorer: {target.name}"
+    except PermissionError:
+        return f"Permission denied: {path}"
+    except Exception as e:
+        return f"Could not open folder: {e}"
+
+
 def create_file(path: str, name: str = "", content: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
         existed = target.exists()
+        if existed:
+            blocked = confirm_gate.require_message_confirmation(
+                f"overwrite:{target.resolve()}",
+                f"overwrite existing file {target.name}",
+            )
+            if blocked:
+                return blocked
         previous = None
         if existed:
             try:
@@ -258,8 +330,7 @@ def create_file(path: str, name: str = "", content: str = "") -> str:
 
 def create_folder(path: str, name: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         already = target.exists()
@@ -276,8 +347,7 @@ def create_folder(path: str, name: str = "") -> str:
 
 def delete_file(path: str, name: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
@@ -292,6 +362,13 @@ def delete_file(path: str, name: str = "") -> str:
             return f"Protected directory, cannot delete: {target.name}"
 
         original = target.resolve()
+        blocked = confirm_gate.require_message_confirmation(
+            f"delete:{original}",
+            f"move '{original.name}' to Recycle Bin",
+        )
+        if blocked:
+            return blocked
+
         result   = _safe_trash(target)
         if result.startswith("Moved to Trash"):
             push_undo(f"deleted {original.name}",
@@ -306,8 +383,7 @@ def delete_file(path: str, name: str = "") -> str:
 
 def move_file(path: str, name: str = "", destination: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        src    = (base / name) if name else base
+        src    = _target_path(path, name)
         dst    = _resolve_path(destination) if destination else None
 
         if not src.exists():
@@ -335,8 +411,7 @@ def move_file(path: str, name: str = "", destination: str = "") -> str:
 
 def copy_file(path: str, name: str = "", destination: str = "") -> str:
     try:
-        base = _resolve_path(path)
-        src  = (base / name) if name else base
+        src  = _target_path(path, name)
         dst  = _resolve_path(destination) if destination else None
 
         if not src.exists():
@@ -378,8 +453,7 @@ def copy_file(path: str, name: str = "", destination: str = "") -> str:
 
 def rename_file(path: str, name: str = "", new_name: str = "") -> str:
     try:
-        base     = _resolve_path(path)
-        target   = (base / name) if name else base
+        target   = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
@@ -403,8 +477,7 @@ def rename_file(path: str, name: str = "", new_name: str = "") -> str:
 
 def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
@@ -424,14 +497,20 @@ def read_file(path: str, name: str = "", max_chars: int = 4000) -> str:
 def write_file(path: str, name: str = "", content: str = "",
                append: bool = False) -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         target.parent.mkdir(parents=True, exist_ok=True)
 
         # Snapshot before writing. None means "did not exist", which is a
         # different undo (delete it) from "existed and had this in it".
+        if not append and target.exists():
+            blocked = confirm_gate.require_message_confirmation(
+                f"overwrite:{target.resolve()}",
+                f"overwrite existing file {target.name}",
+            )
+            if blocked:
+                return blocked
         previous: str | None = None
         undoable = True
         if target.exists():
@@ -631,8 +710,7 @@ def organize_desktop() -> str:
 
 def get_file_info(path: str, name: str = "") -> str:
     try:
-        base   = _resolve_path(path)
-        target = (base / name) if name else base
+        target = _target_path(path, name)
         if not _is_safe_path(target):
             return f"Access denied: {target}"
         if not target.exists():
@@ -670,6 +748,9 @@ def file_controller(
     try:
         if action == "list":
             return list_files(path)
+
+        elif action == "open_folder":
+            return open_folder(path, name=name)
 
         elif action == "create_file":
             return create_file(path, name=name, content=params.get("content", ""))
@@ -732,13 +813,13 @@ def file_controller(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "file_controller",
-    "description": "Manages files and folders: list, create, delete, move, copy, rename, read, write, find, disk usage.",
+    "description": "Manages files and folders: open_folder (opens folder window in File Explorer), list (lists contents without opening a window), create, delete (moves to Recycle Bin after separate user confirmation), move, copy, rename, read, write, find, disk usage.",
     "parameters": {
         "type": "OBJECT",
         "properties": {
             "action": {
                 "type": "STRING",
-                "description": "list | create_file | create_folder | delete | move | copy | rename | read | write | find | largest | disk_usage | organize_desktop | info"
+                "description": "open_folder | list | create_file | create_folder | delete | move | copy | rename | read | write | find | largest | disk_usage | organize_desktop | info"
             },
             "path": {
                 "type": "STRING",

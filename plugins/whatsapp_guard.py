@@ -351,7 +351,7 @@ PLUGIN_SETTINGS = {
             "key": "vip_contacts",
             "label": "VIP contacts (comma-separated; never auto-declined)",
             "type": "text",
-            "placeholder": "e.g. Mayank, Kannu",
+            "placeholder": "e.g. Mom, Alex",
         },
         {
             "key": "auto_reply_text",

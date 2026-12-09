@@ -26,8 +26,12 @@ MODEL_PLANNER    = gemini.SMART
 MODEL_WRITER     = gemini.SMART
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    try:
+        from core import secretstore
+        with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
+            return secretstore.reveal(str(json.load(f).get("gemini_api_key") or ""), "gemini_api_key")
+    except Exception:
+        return ""
 
 
 def _coding_provider() -> str:
@@ -298,16 +302,26 @@ def _install_dependencies(dependencies: list[str], project_dir: Path) -> str:
         return f"Install error (non-fatal): {e}"
 
 def _open_vscode(project_dir: Path) -> bool:
+    import shutil
     vscode_candidates = [
-        "code",
+        shutil.which("code"),
         rf"C:\Users\{Path.home().name}\AppData\Local\Programs\Microsoft VS Code\bin\code.cmd",
         r"C:\Program Files\Microsoft VS Code\bin\code.cmd",
     ]
     for cmd in vscode_candidates:
+        if not cmd:
+            continue
         try:
+            cmd_path = Path(cmd)
+            if not cmd_path.is_file() and not shutil.which(cmd):
+                continue
+            launch = (
+                ["cmd.exe", "/c", str(cmd), str(project_dir)]
+                if str(cmd).lower().endswith((".cmd", ".bat"))
+                else [str(cmd), str(project_dir)]
+            )
             subprocess.Popen(
-                [cmd, str(project_dir)],
-                shell=True,
+                launch,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )

@@ -7,7 +7,7 @@ Run this script:
 A live camera window will open:
 - Detects your face in real-time
 - Computes your 128-d biometric embedding
-- Matches against your enrolled profile (Nikhil)
+- Matches against your enrolled profile
 - Displays match confidence percentage (e.g. 96%) and authentication status
 - Press [Q] or [ESC] to exit anytime.
 """
@@ -97,7 +97,7 @@ def main():
                     sim = fe.compare_embeddings(live_emb, stored_emb)
                     if sim > best_sim:
                         best_sim = sim
-                        best_name = pdata.get("display_name", "Nikhil")
+                        best_name = pdata.get("display_name", pid)
 
                 is_authenticated = (best_sim >= threshold)
                 match_pct = int(min(1.0, max(0.0, (best_sim - 0.20) / 0.55)) * 100) if is_authenticated else int(max(0, best_sim * 100))

@@ -4,14 +4,36 @@ Improved SpeakerIdentifier with automatic silence trimming and volume normalizat
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Callable, Optional
 import numpy as np
 
 DEFAULT_THRESHOLD = 0.60
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-MODEL_PATH = ROOT_DIR / "models" / "speaker_model.onnx"
+
+def _get_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent
+
+
+def _get_resource_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass and (Path(meipass) / "models").is_dir():
+            return Path(meipass)
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent
+
+
+ROOT_DIR = _get_base_dir()
+_RESOURCE_DIR = _get_resource_dir()
+MODEL_PATH = (
+    (ROOT_DIR / "models" / "speaker_model.onnx")
+    if (ROOT_DIR / "models" / "speaker_model.onnx").is_file()
+    else (_RESOURCE_DIR / "models" / "speaker_model.onnx")
+)
 PROFILE_PATH = ROOT_DIR / "config" / "voice_profile.npy"
 
 
@@ -103,14 +125,17 @@ class SpeakerIdentifier:
         # Trim dead air so background silence does not dilute vocal features
         trimmed = trim_silence(waveform)
 
-        # Minimum required speech: at least ~0.5s of actual audio
-        if len(trimmed) < 6000:
+        # Minimum required speech: at least 0.5s of actual audible voice
+        if len(trimmed) < 8000:
+            return None
+
+        peak = float(np.max(np.abs(trimmed)))
+        rms = float(np.sqrt(np.mean(trimmed ** 2)))
+        if peak < 0.025 or rms < 0.004:
             return None
 
         # Peak normalize slightly to avoid whisper/loudness skew
-        peak = np.max(np.abs(trimmed))
-        if peak > 0.001:
-            trimmed = trimmed / peak * 0.9
+        trimmed = trimmed / peak * 0.9
 
         try:
             stream = self._extractor.create_stream()
@@ -126,6 +151,19 @@ class SpeakerIdentifier:
         except Exception as e:
             self._logger(f"[VoiceID] Embedding error: {e}")
             return None
+
+    def reload_profile(self) -> bool:
+        """Reload voice profile from disk and return True if enrolled."""
+        self._load_profile()
+        return self.is_enrolled
+
+    def clear_profile(self) -> None:
+        """Remove enrolled voice profile from memory and disk."""
+        self._profile = None
+        try:
+            self.profile_path.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     def verify(
         self,
@@ -143,6 +181,25 @@ class SpeakerIdentifier:
         score = float(np.dot(self._profile, emb))
         th = threshold if threshold is not None else self.threshold
         return (score >= th), score
+
+    def verify_strict(
+        self,
+        audio: np.ndarray,
+        sample_rate: int = 16000,
+        threshold: Optional[float] = None,
+    ) -> tuple[bool, float, str]:
+        """Verify speaker against enrolled voice profile without auto-passing when unenrolled."""
+        if not self.is_enrolled:
+            return False, 0.0, "not_enrolled"
+
+        emb = self.extract_embedding(audio, sample_rate)
+        if emb is None:
+            return False, 0.0, "insufficient_speech"
+
+        score = float(np.dot(self._profile, emb))
+        th = threshold if threshold is not None else self.threshold
+        matched = score >= th
+        return matched, score, ("matched" if matched else "mismatch")
 
     def enroll(self, samples: list[np.ndarray], sample_rate: int = 16000) -> tuple[bool, str, list[float]]:
         if not self._ensure_extractor():

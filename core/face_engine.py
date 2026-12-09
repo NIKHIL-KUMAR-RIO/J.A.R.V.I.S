@@ -15,16 +15,38 @@ import ctypes
 import datetime
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
 
-_BASE_DIR = Path(__file__).resolve().parent.parent
-_MODELS_DIR = _BASE_DIR / "models" / "face"
+
+def _get_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent
+
+
+def _get_resource_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass and (Path(meipass) / "models" / "face").is_dir():
+            return Path(meipass)
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent
+
+
+_BASE_DIR = _get_base_dir()
+_RESOURCE_DIR = _get_resource_dir()
+_MODELS_DIR = (
+    (_BASE_DIR / "models" / "face")
+    if (_BASE_DIR / "models" / "face").is_dir()
+    else (_RESOURCE_DIR / "models" / "face")
+)
 _PROFILES_FILE = _BASE_DIR / "memory" / "face_profiles.json"
 _LOCK = threading.RLock()
 
@@ -111,11 +133,25 @@ def _save_profiles_data(data: Dict[str, Any]) -> None:
 
 # ── Camera Capture Helper ─────────────────────────────────────────────────────
 
-def capture_frame(camera_index: int = 0) -> Optional[np.ndarray]:
+def _get_camera_index(camera_index: Optional[int] = None) -> int:
+    if camera_index is not None:
+        return int(camera_index)
+    try:
+        from memory.config_manager import load_api_keys
+        idx = load_api_keys().get("camera_index")
+        if idx is not None:
+            return int(idx)
+    except Exception:
+        pass
+    return 0
+
+
+def capture_frame(camera_index: Optional[int] = None) -> Optional[np.ndarray]:
     """Capture a clean BGR frame from webcam."""
-    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
+    idx = _get_camera_index(camera_index)
+    cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
     if not cap.isOpened():
-        cap = cv2.VideoCapture(camera_index)
+        cap = cv2.VideoCapture(idx)
     if not cap.isOpened():
         return None
 
@@ -171,18 +207,24 @@ def compare_embeddings(feat1: np.ndarray, feat2: np.ndarray) -> float:
 
 # ── Enrollment & Recognition ──────────────────────────────────────────────────
 
-def enroll_face(name: str = "Sir", samples_needed: int = 3, camera_index: int = 0) -> Tuple[bool, str]:
+def enroll_face(
+    name: str = "User",
+    samples_needed: int = 3,
+    camera_index: Optional[int] = None,
+    on_sample: Optional[Callable[[int, int, np.ndarray], None]] = None,
+) -> Tuple[bool, str]:
     """
-    Enroll user's face by capturing multiple frames and averaging embeddings.
+    Enroll user's face by capturing multiple camera photos and averaging embeddings.
     """
     samples: List[np.ndarray] = []
     attempts = 0
     max_attempts = samples_needed * 4
+    idx = _get_camera_index(camera_index)
 
     print(f"[FaceEngine] Starting biometric enrollment for '{name}'...")
     while len(samples) < samples_needed and attempts < max_attempts:
         attempts += 1
-        frame = capture_frame(camera_index)
+        frame = capture_frame(idx)
         if frame is None:
             time.sleep(0.1)
             continue
@@ -191,7 +233,12 @@ def enroll_face(name: str = "Sir", samples_needed: int = 3, camera_index: int = 
         if face is not None and face[-1] >= 0.70:
             embedding = extract_face_embedding(frame, face)
             samples.append(embedding)
-            time.sleep(0.15)
+            if on_sample is not None:
+                try:
+                    on_sample(len(samples), samples_needed, frame)
+                except Exception:
+                    pass
+            time.sleep(0.35)
         else:
             time.sleep(0.1)
 
@@ -222,7 +269,7 @@ def enroll_face(name: str = "Sir", samples_needed: int = 3, camera_index: int = 
     return True, f"Face enrollment complete for {name}. Biometric profile stored successfully."
 
 
-def verify_present_user(camera_index: int = 0) -> Tuple[bool, str, float]:
+def verify_present_user(camera_index: Optional[int] = None) -> Tuple[bool, str, float]:
     """
     Capture webcam frame and verify if recognized against enrolled profiles.
     Returns (is_matched, matched_name, confidence_score).
@@ -323,40 +370,57 @@ class FaceGuardDaemon:
     def is_active(self) -> bool:
         return self._running and self._thread is not None and self._thread.is_alive()
 
-    def _loop(self):
-        consecutive_absences = 0
+    def _is_speech_paused(self, pause_grace_s: float = 30.0) -> bool:
+        """True if user spoke/interacted recently (e.g. lying behind laptop)."""
+        try:
+            from core.security_gate import DEFAULT_GUARD_PAUSE_S, get_security_gate
+            gate = get_security_gate()
+            grace = DEFAULT_GUARD_PAUSE_S if pause_grace_s <= 0 else pause_grace_s
+            return (time.monotonic() - gate.last_activity_at()) < grace
+        except Exception:
+            return False
 
+    def _step_presence(self, now: Optional[float] = None) -> None:
+        matched, name, score = verify_present_user()
+        now = time.time() if now is None else now
+
+        if matched:
+            self._last_seen = now
+            return
+
+        # Pause absence timer while actively conversing off-camera,
+        # unless an unrecognized face is literally at the workstation.
+        if name != "Unknown Individual" and self._is_speech_paused():
+            self._last_seen = now
+            return
+
+        elapsed = now - self._last_seen
+        if elapsed >= self._lock_timeout:
+            print(f"[FaceGuard] 🔒 User absent for {elapsed:.0f}s >= {self._lock_timeout}s. Locking workstation!")
+            if self._player:
+                try:
+                    self._player.write_log(f"FACE_GUARD: User absent for {elapsed:.0f}s — locking workstation.")
+                except Exception:
+                    pass
+
+            lock_workstation()
+            try:
+                from core.security_gate import get_security_gate
+                get_security_gate().lock()
+            except Exception:
+                pass
+            time.sleep(15.0)
+            self._last_seen = time.time()  # Reset after lock
+
+    def _loop(self):
         while self._running:
             try:
                 # Check presence every 6 seconds to keep CPU usage < 0.5%
                 time.sleep(6.0)
                 if not self._running:
                     break
-
-                matched, name, score = verify_present_user()
-                now = time.time()
-
-                if matched:
-                    self._last_seen = now
-                    consecutive_absences = 0
-                else:
-                    consecutive_absences += 1
-                    elapsed = now - self._last_seen
-
-                    if elapsed >= self._lock_timeout:
-                        print(f"[FaceGuard] 🔒 User absent for {elapsed:.0f}s >= {self._lock_timeout}s. Locking workstation!")
-                        if self._player:
-                            try:
-                                self._player.write_log(f"FACE_GUARD: User absent for {elapsed:.0f}s — locking workstation.")
-                            except Exception:
-                                pass
-
-                        lock_workstation()
-                        # After locking, wait longer between checks until user unlocks
-                        time.sleep(15.0)
-                        self._last_seen = time.time()  # Reset after lock
-
-            except Exception as e:
+                self._step_presence()
+            except Exception:
                 time.sleep(6.0)
 
 

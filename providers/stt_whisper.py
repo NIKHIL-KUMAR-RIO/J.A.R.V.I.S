@@ -329,7 +329,7 @@ PROVIDER = {
               choices=("local", "api"), default="local",
               hint="local = on this machine, nothing leaves it"),
         Field("model", "Model", kind="choice", choices=MODELS,
-              default=DEFAULT_MODEL,
+              default="", required=False,
               hint="base is the fast default; small is more accurate and slower"),
         Field("device", "Processor", kind="choice", choices=("cpu", "cuda"),
               default="cpu", required=False, advanced=True,

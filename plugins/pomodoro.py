@@ -17,12 +17,18 @@ the HUD panel stays language-neutral: emojis + numbers).
 """
 
 import json
+import sys
 import threading
 import time
 from datetime import date
 from pathlib import Path
 
-STATE_FILE = Path(__file__).resolve().parent.parent / "memory" / "pomodoro_state.json"
+_BASE_DIR = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
+STATE_FILE = _BASE_DIR / "memory" / "pomodoro_state.json"
 
 PLUGIN = {
     "name": "pomodoro",

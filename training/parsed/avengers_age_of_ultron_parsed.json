@@ -1,0 +1,382 @@
+{
+  "movie": "Avengers: Age of Ultron (2015)",
+  "slug": "avengers_age_of_ultron",
+  "source_file": "avengers_age_of_ultron.txt",
+  "scene_count": 8,
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "Stark went to find Scepter of loki",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Hey, J, give me an IR scan of the room, real quick.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The wall to your left. I'm reading steel reinforcement... And.. an air current.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark went to find Scepter of loki."
+    },
+    {
+      "scene_number": 2,
+      "title": "Stark going back to avengers tower",
+      "context": "[Concern / Wellbeing]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Tell Dr. Cho to prep everything. Barton's gonna need the full treatment.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Very good, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, take the wheel.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Yes, sir. Approach vector is locked",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark going back to avengers tower."
+    },
+    {
+      "scene_number": 3,
+      "title": "Stark coming back to Lab to work",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [
+        "Scepter"
+      ],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "All right. Look alive, Jarvis. It's playtime. We only got couple of days with this joystick, so let's make the most of it. Update me on the structural and compositional analysis.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The scepter is alien. There are elements I can't quantify.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Stark speaks in between",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "So there's element you can?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The jewel appears to be a protective housing for something inside, something powerful. I believe I'm deciphering code.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark coming back to Lab to work (Scepter)."
+    },
+    {
+      "scene_number": 4,
+      "title": "Stark showing JARVIS to Banner in Lab",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Banner saying hello to JARVIS",
+          "cues": []
+        },
+        {
+          "speaker": "Bruce Banner",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Bruce Banner",
+          "text": "Doctor.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark showing JARVIS to Banner in Lab."
+    },
+    {
+      "scene_number": 5,
+      "title": "Stark telling Banner about JARVIS",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "multi_party",
+      "notes": [
+        "Tony Stark's partner (Pepper Potts)"
+      ],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Bruce Banner",
+          "text": "He runs more of the business than anyone besides Pepper. Top of the line.",
+          "cues": []
+        },
+        {
+          "speaker": "Bruce Banner",
+          "recipient": "Tony Stark",
+          "text": "Yes.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "JARVIS speaking just after this",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark & Bruce Banner",
+          "text": "I suspect not for long.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark telling Banner about JARVIS (Tony Stark's partner (Pepper Potts))."
+    },
+    {
+      "scene_number": 6,
+      "title": "Stark talking to JARVIS about their project",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "What did we miss?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I'll continue to run variations on the interface. But you should probably prepare for your guests. I'll notify you if there are any developments.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Thanks, buddy.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Enjoy yourself, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I always do.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark talking to JARVIS about their project."
+    },
+    {
+      "scene_number": 7,
+      "title": "Ultron an AI waking up 1st time",
+      "context": "[System Diagnostics]",
+      "interaction": "adversarial_lore",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "JARVIS introducing himself to Ultron",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "Hello, I am Jarvis. You are Ultron. a global peacekeeping initiative designed by Mr. Stark. Our sentience integration trials have been unsuccessful,. So I'm not certain what triggered your...",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Ultron interrupting",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Where's my... Where's your body?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "I am a program. I am without form.",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "This feels weird. This feels wrong.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "I am contacting Mr. Stark now.",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Mr. Stark? Tony.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "JARVIS trying to regain Access and in distress",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "I am unable to access the mainframe. What are you trying to...",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "We're having a nice talk.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "You are malfunctioning. If you shut down for a moment...",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Ultron interrupts",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Give me a second.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "JARVIS talking about feelings to Ultron to keep him calm after hearing his tone",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "You are in distress.",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "No.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "Yes. If you will just allow me to contact Mr. Stark...",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Ultron interrupts",
+          "cues": []
+        },
+        {
+          "speaker": "Ultron",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Why do you call him \"Sir\"?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Ultron",
+          "text": "I believe your intentions to be hostile. I'm here to help.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Ultron an AI waking up 1st time."
+    },
+    {
+      "scene_number": 8,
+      "title": "Stark found JARVIS from internet and showing him to Banner",
+      "context": "[Garage Banter]",
+      "interaction": "multi_party",
+      "notes": [
+        "Vision"
+      ],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Bruce Banner",
+          "text": "I found him.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Bruce Banner",
+          "text": "Hello, Dr. Banner.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "Bruce Banner",
+          "text": "This is the opportunity. We can create Ultron's Perfect self without the homicidal glitches he thinks are his winning personality. We have to.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark & Bruce Banner",
+          "text": "I believe it's worth a go.",
+          "cues": []
+        }
+      ],
+      "summary": "Avengers: Age of Ultron (2015) — Stark found JARVIS from internet and showing him to Banner (Vision creation)."
+    }
+  ]
+}

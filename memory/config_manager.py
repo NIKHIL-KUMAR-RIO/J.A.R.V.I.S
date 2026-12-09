@@ -46,10 +46,100 @@ def _locked(fn):
     return wrapper
 
 
+_PROVIDER_SECRET_KEYS = ("api_key", "key", "token", "secret", "password", "app_password")
+
+
+def _transform_secrets(data: dict, fn_name: str) -> dict:
+    """Protect or reveal sensitive tokens inside a config dict using core.secretstore."""
+    if not isinstance(data, dict):
+        return data
+    try:
+        from core import secretstore
+        fn = getattr(secretstore, fn_name)
+    except Exception:
+        return data
+
+    out = dict(data)
+    is_prot = getattr(secretstore, "is_protected", lambda _s: False)
+
+    def _apply(val: str, name: str) -> str:
+        if fn_name == "protect" and is_prot(val):
+            return val
+        return fn(val, name)
+
+    for top_key in ("gemini_api_key", "telegram_bot_token"):
+        val = out.get(top_key)
+        if isinstance(val, str) and val:
+            out[top_key] = _apply(val, top_key)
+
+    pc = out.get("plugin_config")
+    if isinstance(pc, dict):
+        pc_copy = dict(pc)
+        tg = pc_copy.get("telegram_remote")
+        if isinstance(tg, dict):
+            tg_copy = dict(tg)
+            for k in ("bot_token", "pairing_code"):
+                v = tg_copy.get(k)
+                if isinstance(v, str) and v:
+                    tg_copy[k] = _apply(v, f"telegram_remote.{k}")
+            pc_copy["telegram_remote"] = tg_copy
+        out["plugin_config"] = pc_copy
+
+    prov = out.get("providers")
+    if isinstance(prov, dict):
+        prov_copy = dict(prov)
+        creds = prov_copy.get("creds")
+        if isinstance(creds, dict):
+            creds_copy = dict(creds)
+            for pid, pcfg in creds_copy.items():
+                if isinstance(pcfg, dict):
+                    p_copy = dict(pcfg)
+                    for k in _PROVIDER_SECRET_KEYS:
+                        v = p_copy.get(k)
+                        if isinstance(v, str) and v:
+                            p_copy[k] = _apply(v, f"providers.{pid}.{k}")
+                    creds_copy[pid] = p_copy
+            prov_copy["creds"] = creds_copy
+        out["providers"] = prov_copy
+
+    return out
+
+
+def _protect_secrets(data: dict) -> dict:
+    return _transform_secrets(data, "protect")
+
+
+def _reveal_secrets(data: dict) -> dict:
+    return _transform_secrets(data, "reveal")
+
+
+@_locked
+def protect_stored_secrets() -> bool:
+    """Upgrade any plaintext secrets on disk to DPAPI/AEAD protected values."""
+    if not CONFIG_FILE.exists():
+        return False
+    try:
+        from core import secretstore
+        if not secretstore.available():
+            return False
+        raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return False
+        revealed = _reveal_secrets(raw)
+        protected = _protect_secrets(revealed)
+        if protected != raw:
+            _write_config(revealed)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _write_config(data: dict) -> None:
     ensure_config_dir()
+    protected = _protect_secrets(data)
     tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    tmp.write_text(json.dumps(protected, indent=4), encoding="utf-8")
     for attempt in range(20):
         try:
             os.replace(tmp, CONFIG_FILE)
@@ -74,7 +164,7 @@ def _read_for_write() -> dict:
     for _ in range(3):
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            return _reveal_secrets(data) if isinstance(data, dict) else {}
         except (OSError, ValueError) as e:
             last = e
             time.sleep(0.05)
@@ -103,7 +193,7 @@ def load_api_keys() -> dict:
     for attempt in range(3):
         try:
             data = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            return _reveal_secrets(data) if isinstance(data, dict) else {}
         except Exception as e:
             if attempt == 2:
                 # Plain text: an emoji here raised UnicodeEncodeError on a
@@ -179,6 +269,15 @@ def save_wake_word_enabled(enabled: bool) -> None:
     _write_config(data)
 
 
+def get_clap_wake_enabled() -> bool:
+    """Whether double-clap wake detection is enabled alongside wake-word gating."""
+    return bool(load_api_keys().get("clap_wake_enabled", True))
+
+
+def save_clap_wake_enabled(enabled: bool) -> None:
+    _save_flag("clap_wake_enabled", bool(enabled))
+
+
 def get_push_to_talk_enabled() -> bool:
     """Hold-a-key-to-speak. When on, the mic is closed unless the chord is held."""
     return load_api_keys().get("push_to_talk_enabled", False)
@@ -212,17 +311,12 @@ def save_vad_threshold(threshold: float) -> None:
     _patch_config(vad_threshold=val)
 
 
-HUD_STYLES = ("face", "core")
+HUD_STYLES = ("core", "face", "deck")
 
 
 def get_hud_style() -> str:
-    """Which centrepiece the HUD draws: the animated head, or the reactor core.
-
-    Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LIV shipped
-    with; anyone who preferred the older look can switch back in ⚙ and the
-    choice survives a restart.
-    """
+    """Which centrepiece the HUD draws: the 3D Golden Orb ('core'), the
+    animated head ('face'), or MK 58 Living HUD Arc Core ('deck')."""
     v = str(load_api_keys().get("hud_style", "face")).strip().lower()
     return v if v in HUD_STYLES else "face"
 
@@ -412,9 +506,11 @@ def save_output_device(name: str) -> None:
     _patch_config(output_device=(name or "").strip())
 
 
-def get_plugin_enabled(plugin_name: str) -> bool:
-    """Plugins are enabled by default the moment they're discovered (opt-out model)."""
-    return load_api_keys().get("plugins_enabled", {}).get(plugin_name, True)
+def get_plugin_enabled(plugin_name: str, default: bool = True) -> bool:
+    """Plugins are enabled by default the moment they're discovered (opt-out
+    model). `default` is what to answer before the user chose."""
+    v = load_api_keys().get("plugins_enabled", {}).get(plugin_name)
+    return v if isinstance(v, bool) else default
 
 
 # ── Per-plugin settings ("tokens" / connection details) ───────────────────────
@@ -690,3 +786,46 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
 
     data["providers"] = block
     _write_config(data)
+
+
+# ── Mark 58: how the interface looks (gui/look.py) ───────────────────────────
+UI_LOOK_DEFAULTS = {
+    "panels": "hud",        # hud | classic
+    "motion": "full",       # full | calm | off
+    "backdrop": "grid",     # grid | hex | stars | plain
+    "glow": 70,             # 0-100
+    "glass": 55,            # 0-100
+    "parallax": True,
+    "scanlines": True,
+    "boot": True,
+    "modules": {"systems": True, "windows": True, "network": True,
+                "status": True, "tasks": True},
+}
+_UI_LOOK_CHOICES = {"panels": ("hud", "classic"), "motion": ("full", "calm", "off"),
+                    "backdrop": ("grid", "hex", "stars", "plain")}
+
+
+def get_ui_look() -> dict:
+    raw = load_api_keys().get("ui_look")
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for k, dv in UI_LOOK_DEFAULTS.items():
+        v = raw.get(k, dv)
+        if k in _UI_LOOK_CHOICES:
+            v = str(v).lower()
+            v = v if v in _UI_LOOK_CHOICES[k] else dv
+        elif isinstance(dv, bool):
+            v = bool(v) if isinstance(v, (bool, int)) else dv
+        elif isinstance(dv, int):
+            try:
+                v = max(0, min(100, int(v)))
+            except (TypeError, ValueError):
+                v = dv
+        elif isinstance(dv, dict):
+            v = {m: bool(v.get(m, on)) if isinstance(v, dict) else on for m, on in dv.items()}
+        out[k] = v
+    return out
+
+
+def save_ui_look(look: dict) -> None:
+    _save_flag("ui_look", {k: look[k] for k in UI_LOOK_DEFAULTS if k in look})

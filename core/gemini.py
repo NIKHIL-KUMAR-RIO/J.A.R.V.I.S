@@ -156,18 +156,20 @@ PROVIDER_PREFIX = "prov:"
 # cooldown after one attempt instead of being paid for on every call.
 _LADDERS = {
     FAST: (LIVE,
-           "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash",
-           "gemini-3.1-flash-lite", "gemini-flash-lite-latest",
-           "gemini-3.6-flash", "gemini-3-flash-preview"),
+           "gemini-3.5-flash-lite", "gemini-flash-lite-latest",
+           "gemini-3.1-flash-lite", "gemini-3.5-flash",
+           "gemini-3.6-flash", "gemini-3.8-flash", "gemini-flash-latest",
+           "gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"),
     SMART: (LIVE,
-            "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash",
-            "gemini-3.1-flash-lite",
-            "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest"),
+            "gemini-3.5-flash", "gemini-3.8-flash", "gemini-3.6-flash",
+            "gemini-flash-latest", "gemini-3.7-flash",
+            "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.1-flash-lite",
+            "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
     # Grounded search needs response.candidates[...].grounding_metadata, which a
     # Live turn does not produce. REST only, and it says so rather than silently
     # returning an answer with no sources behind it.
-    SEARCH: ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash",
-             "gemini-flash-latest"),
+    SEARCH: ("gemini-3.5-flash", "gemini-flash-latest", "gemini-3.8-flash",
+             "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
 }
 
 # The conversation's own model, and ONE careful fallback behind it.
@@ -249,12 +251,36 @@ _GONE_SECONDS = 6 * 60 * 60
 # but long enough that the fourteen-second wait is paid once, not repeatedly.
 _UNAVAILABLE_SECONDS = 30 * 60
 _cooldown: dict[str, float] = {}
+_gone: set[str] = set()
 _cool_lock = threading.Lock()
 
 
 def _cool(model: str, seconds: float = _COOLDOWN_SECONDS) -> None:
     with _cool_lock:
         _cooldown[model] = time.monotonic() + seconds
+        if seconds >= _GONE_SECONDS:
+            _gone.add(model)
+        else:
+            _gone.discard(model)
+
+
+def usable_rungs(ladder) -> list:
+    """The rungs worth trying now, in ladder order."""
+    ladder = list(ladder)
+    ready = [m for m in ladder if not _cooling(m)]
+    if ready:
+        return ready
+    with _cool_lock:
+        passing = sorted((m for m in ladder if m not in _gone),
+                         key=lambda m: _cooldown.get(m, 0.0))
+    return passing or ladder
+
+
+def is_key_error(err: str) -> bool:
+    """The API key itself was refused."""
+    low = err.lower()
+    return ("api key not valid" in low or "api_key_invalid" in low
+            or "api key expired" in low or "invalid api key" in low)
 
 
 def is_quota_error(err: str) -> bool:
@@ -317,6 +343,7 @@ def _cooling(model: str) -> bool:
         if until and time.monotonic() < until:
             return True
         _cooldown.pop(model, None)
+        _gone.discard(model)
         return False
 
 
@@ -327,10 +354,16 @@ def api_key(refresh: bool = False) -> str:
         if _cached_key is not None and not refresh:
             return _cached_key
         try:
+            from core import secretstore
             data = json.loads(_KEY_FILE.read_text(encoding="utf-8"))
-            _cached_key = str(data.get("gemini_api_key") or "")
+            new_key = secretstore.reveal(str(data.get("gemini_api_key") or ""), "gemini_api_key")
         except Exception:
-            _cached_key = ""
+            new_key = ""
+        if _cached_key is not None and new_key != _cached_key:
+            with _cool_lock:
+                _cooldown.clear()
+                _gone.clear()
+        _cached_key = new_key
         return _cached_key
 
 
@@ -652,8 +685,12 @@ def _provider_call(model: str, contents, config, timeout_ms: int):
 
 def call(contents, tier: str = FAST, config=None,
          timeout_ms: int = DEFAULT_TIMEOUT_MS, key: str = "",
-         provider: str = ""):
+         provider: str = "", vision: bool = False, extra_body: dict | None = None):
     """Run one generation, walking the ladder until one answers.
+
+    `vision=True`: only models that read images are asked, so a text-only provider
+    on the ladder is skipped. `extra_body` is accepted for Academy compatibility
+    and not sent.
 
     Returns the SDK's own response object, so callers that need more than the
     text — grounding metadata, candidates, usage — still get it. Returns None
@@ -687,6 +724,10 @@ def call(contents, tier: str = FAST, config=None,
         rungs = (chosen,) + tuple(r for r in rungs if r != chosen)
         ladder = (chosen,) + tuple(m for m in ladder if m != chosen)
 
+    if vision and not provider:
+        ladder = tuple(m for m in ladder if not str(m).startswith(PROVIDER_PREFIX)) or ladder
+        rungs = ()
+
     resolved_key = key or api_key()
     if not resolved_key:
         # A provider does not need a Gemini key. Before this, a missing key
@@ -710,8 +751,11 @@ def call(contents, tier: str = FAST, config=None,
             return None
 
     cl = None
-    tried = [m for m in ladder if not _cooling(m)] or list(ladder)
+    tried = usable_rungs(ladder)
+    key_refused = False
     for model in tried:
+        if key_refused and not model.startswith(PROVIDER_PREFIX):
+            continue
         _t_start = time.monotonic()
         try:
             if model == LIVE:
@@ -762,7 +806,10 @@ def call(contents, tier: str = FAST, config=None,
             except Exception:
                 pass
             msg = str(e)
-            if is_quota_error(msg):
+            if is_key_error(msg) and not model.startswith(PROVIDER_PREFIX):
+                key_refused = True
+                print(f"[Gemini] the API key was refused — {msg[:120]}")
+            elif is_quota_error(msg):
                 _cool(model)
                 print(f"[Gemini] {model}: out of quota — skipping it for "
                       f"{_COOLDOWN_SECONDS // 60} minutes")
@@ -841,3 +888,14 @@ def as_json(contents, tier: str = FAST, config=None,
 
 
 _MISSING = object()
+
+
+# ── Names plugins written for Torvis ask for ──────────────────────────────────
+def relay() -> None:
+    """The subscription server: there is none in Jarvis."""
+    return None
+
+
+def rest_request(path: str, **kwargs):
+    """A request to the subscription server."""
+    raise RuntimeError("no subscription server in Jarvis - this request needs one")

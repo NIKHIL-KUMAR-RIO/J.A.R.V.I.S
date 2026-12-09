@@ -340,7 +340,11 @@ def _get_gemini_key():
             return key
     except Exception:
         pass
-    return _config().get("gemini_api_key")
+    try:
+        from core import secretstore
+        return secretstore.reveal(str(_config().get("gemini_api_key") or ""), "gemini_api_key")
+    except Exception:
+        return _config().get("gemini_api_key")
 
 
 # ── Vision / Transient error utilities ───────────────────────────────────────
@@ -1512,6 +1516,14 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
     if pending:
         verdict = _classify_yes_no(request)
         if verdict == "yes":
+            from core import confirm as confirm_gate
+            dest_label = str(pending.get("destination") or "Discord contact")
+            blocked = confirm_gate.require_message_confirmation(
+                f"discord_send:{dest_label}",
+                f"send Discord message to {dest_label}",
+            )
+            if blocked:
+                return blocked
             _clear_pending()
             try:
                 import pyautogui

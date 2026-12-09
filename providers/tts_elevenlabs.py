@@ -312,7 +312,7 @@ PROVIDER = {
         Field("voice_id", "Voice", kind="choice", choices=(),
               hint="Press LIST to read the voices on your account"),
         Field("model", "Model", kind="choice", choices=MODELS,
-              default=DEFAULT_MODEL, required=False,
+              default="", required=False,
               hint="flash is the quickest and still multilingual"),
         Field("stability", "Stability", kind="number", default=0.5,
               required=False, advanced=True, hint="0 to 1"),

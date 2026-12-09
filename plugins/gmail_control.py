@@ -61,15 +61,23 @@ def _default_token_path() -> Path:
 
 
 def _find_credentials_file(configured_path: str = "") -> Optional[Path]:
-    raw = (configured_path or "").strip().strip('"').strip("'")
-    if raw:
-        p = Path(raw).expanduser()
-        if not p.is_absolute():
-            p = _base_dir() / p
-        if p.is_file():
-            return p
+    from memory.config_manager import get_plugin_setting, load_api_keys
+    candidates_raw = [configured_path]
+    try:
+        candidates_raw.append(load_api_keys().get("google_oauth_credentials_path") or "")
+        candidates_raw.append(get_plugin_setting("calendar_control", "oauth_credentials_path", "") or "")
+    except Exception:
+        pass
+    for item in candidates_raw:
+        raw = str(item or "").strip().strip('"').strip("'")
+        if raw:
+            p = Path(raw).expanduser()
+            if not p.is_absolute():
+                p = _base_dir() / p
+            if p.is_file():
+                return p
     cfg = _config_dir()
-    for name in ("gmail_credentials.json", "credentials.json"):
+    for name in ("gmail_credentials.json", "drive_credentials.json", "calendar_credentials.json", "credentials.json"):
         candidate = cfg / name
         if candidate.is_file():
             return candidate
@@ -761,6 +769,13 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
             if not subject and not body:
                 return outcome.ask("gmail_control", "What should the email subject and message say?")
 
+            blocked = confirm.require_message_confirmation(
+                f"email_send:{to.strip().lower()}:{subject.strip()}",
+                f"send email to {to} (subject: {subject or '(no subject)'})",
+            )
+            if blocked:
+                return blocked
+
             def _perform_send() -> str:
                 if use_oauth:
                     sent_id = _oauth_send_message(settings, to, subject, body, in_reply_to=in_reply_to)
@@ -769,15 +784,6 @@ def run(parameters: dict, player=None, session_memory=None) -> str:
                 _imap_send_message(settings, to, subject, body, in_reply_to=in_reply_to)
                 _log(player, f"[gmail] Sent email to {to}")
                 return f"Email sent to {to}."
-
-            if settings["confirm_before_send"]:
-                preview = _clean_snippet(body, 140)
-                return confirm.request(
-                    "gmail_send",
-                    f"Send email to {to}?",
-                    f"Subject: {subject or '(no subject)'}\n{preview}",
-                    _perform_send,
-                )
 
             _perform_send()
             return outcome.done("gmail_control", action="send", to=to, subject=subject, verified=True)

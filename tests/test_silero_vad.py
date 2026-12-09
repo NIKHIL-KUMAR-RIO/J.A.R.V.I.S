@@ -108,12 +108,40 @@ class TestSileroVAD(unittest.TestCase):
         vad._consecutive_speech = 5
         vad._last_prob = 0.95
         vad._buffer = np.ones(256, dtype=np.float32)
+        vad._context = np.ones((1, 64), dtype=np.float32)
 
         vad.reset()
         self.assertFalse(vad._speech_active)
         self.assertEqual(vad._consecutive_speech, 0)
         self.assertEqual(vad._last_prob, 0.0)
         self.assertEqual(len(vad._buffer), 0)
+        self.assertTrue(np.all(vad._context == 0.0))
+
+    def test_05b_speech_detection_with_v5_context(self):
+        """Verify Silero VAD v5 detects real 16kHz speech (context window regression test)."""
+        try:
+            from providers.tts_piper import PiperTTS
+            from providers import audio as prov_audio
+        except Exception as e:
+            self.skipTest(f"Piper TTS unavailable: {e}")
+
+        tts = PiperTTS({"voice": "en_GB-alan-medium"})
+        model = tts._load("en_GB-alan-medium")
+        sr = int(model.config.sample_rate)
+        pcm = tts._synth(model, "Hello Jarvis, what is the weather today?")
+        pcm16 = prov_audio.resample(pcm, sr, SAMPLE_RATE)
+
+        vad = SileroVAD(threshold=0.5)
+        max_prob = 0.0
+        speech_hits = 0
+        for i in range(0, len(pcm16), 2048):
+            res = vad.process_chunk(pcm16[i:i + 2048])
+            max_prob = max(max_prob, res["prob"])
+            if res["is_speech"]:
+                speech_hits += 1
+
+        self.assertGreater(max_prob, 0.85, f"Expected high speech prob with v5 context, got {max_prob}")
+        self.assertGreater(speech_hits, 3, f"Expected multiple speech frames, got {speech_hits}")
 
     def test_06_plugin_status(self):
         """Verify plugin status action."""

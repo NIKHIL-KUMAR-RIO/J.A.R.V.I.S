@@ -16,6 +16,7 @@ import re
 import secrets
 import socket
 import string
+import sys
 import threading
 import time
 from pathlib import Path
@@ -37,7 +38,11 @@ try:
 except Exception:
     pass
 
-BASE_DIR    = Path(__file__).resolve().parent.parent
+BASE_DIR    = (
+    Path(sys.executable).parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
 STATIC_DIR  = Path(__file__).parent / "static"
 # The port people TYPE, and the port the app actually runs on.
 #
@@ -74,9 +79,17 @@ UPLOADS_DIR = _make_uploads_dir()
 
 def _get_gemini_key() -> str | None:
     try:
+        from memory.config_manager import get_gemini_key
+        k = get_gemini_key()
+        if k:
+            return k
+    except Exception:
+        pass
+    try:
         import json as _json
+        from core import secretstore
         with open(BASE_DIR / "config" / "api_keys.json", "r", encoding="utf-8") as f:
-            return _json.load(f).get("gemini_api_key")
+            return secretstore.reveal(str(_json.load(f).get("gemini_api_key") or ""), "gemini_api_key")
     except Exception:
         return None
 
@@ -330,100 +343,69 @@ def _ensure_network_access(*ports: int) -> None:
         if not missing_ports and not need_prog and not need_private and not blocked:
             return  # already fully configured
 
-        # Build a .bat file — netsh + powershell, runs fast when elevated
-        bat_lines = ["@echo off"]
+        def _ps_quote(s: str) -> str:
+            return "'" + str(s).replace("'", "''") + "'"
+
+        # Run netsh rules directly via PowerShell -EncodedCommand (no writable %TEMP% .bat file, no shell=True)
+        ps_lines = []
         if need_private:
-            bat_lines.append(
-                'powershell -NoProfile -NonInteractive -Command "'
-                'Get-NetConnectionProfile | '
-                "Where-Object {$_.NetworkCategory -eq 'Public'} | "
-                'Set-NetConnectionProfile -NetworkCategory Private"'
+            ps_lines.append(
+                "Get-NetConnectionProfile | Where-Object {$_.NetworkCategory -eq 'Public'} | "
+                "Set-NetConnectionProfile -NetworkCategory Private"
             )
         for pt in missing_ports:
-            bat_lines.append(
-                f'netsh advfirewall firewall add rule '
-                f'name="{port_rules[pt]}" protocol=TCP dir=in '
-                f'localport={pt} action=allow'
+            ps_lines.append(
+                f"netsh advfirewall firewall add rule name={_ps_quote(port_rules[pt])} "
+                f"protocol=TCP dir=in localport={int(pt)} action=allow | Out-Null"
             )
-        # Remove the blocks FIRST. Adding an allow rule beside a block rule
-        # changes nothing at all — Windows resolves the conflict in the block's
-        # favour — so this is the line that actually fixes the connection.
         for rule_name in blocked:
-            bat_lines.append(
-                f'netsh advfirewall firewall delete rule '
-                f'name="{rule_name}" dir=in'
+            ps_lines.append(
+                f"netsh advfirewall firewall delete rule name={_ps_quote(rule_name)} dir=in | Out-Null"
             )
-
         if need_prog or blocked:
-            # One allow rule per interpreter. `add rule` with an existing name
-            # appends rather than replacing, so deleting first keeps this from
-            # accumulating a new copy on every launch.
-            bat_lines.append(
-                f'netsh advfirewall firewall delete rule name="{prog_rule}" dir=in'
+            ps_lines.append(
+                f"netsh advfirewall firewall delete rule name={_ps_quote(prog_rule)} dir=in | Out-Null"
             )
             for exe in py_exes:
-                bat_lines.append(
-                    f'netsh advfirewall firewall add rule '
-                    f'name="{prog_rule}" dir=in action=allow '
-                    f'program="{exe}" enable=yes'
+                ps_lines.append(
+                    f"netsh advfirewall firewall add rule name={_ps_quote(prog_rule)} "
+                    f"dir=in action=allow program={_ps_quote(exe)} enable=yes | Out-Null"
                 )
 
-        # Say what will be attempted, so a UAC prompt nobody expected has a
-        # reason attached to it in the terminal.
         if blocked:
             print("[Dashboard] The Windows prompt about to appear is JARVIS "
                   "removing those block rules. Declining it leaves the phone "
                   "dashboard unreachable, and nothing else is affected.")
 
-        bat_body = "\r\n".join(bat_lines) + "\r\n"
-        fd, bat_path = tempfile.mkstemp(suffix=".bat", prefix="jarvis_fw_")
-        try:
-            os.write(fd, bat_body.encode("mbcs"))   # Windows cmd.exe expects ANSI
-            os.close(fd)
-        except Exception:
-            try:
-                os.close(fd)
-            except Exception:
-                pass
-            return
+        encoded_ps = base64.b64encode("; ".join(ps_lines).encode("utf-16-le")).decode("ascii")
+        ps_args = f"-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded_ps}"
 
         # ── Try running directly (succeeds when already admin) ────────────────
         try:
             r = subprocess.run(
-                [bat_path], capture_output=True, timeout=8, shell=True
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded_ps],
+                capture_output=True, timeout=10,
             )
             if r.returncode == 0:
                 print(f"[Dashboard] Firewall configured for {', '.join(str(pt) for pt in ports)}.")
-                try:
-                    os.unlink(bat_path)
-                except Exception:
-                    pass
                 return
         except Exception:
             pass
 
-        # ── ShellExecuteW: native UAC elevation (most reliable on Windows) ────
-        # ShellExecuteW with verb "runas" always shows the UAC dialog regardless
-        # of UAC level settings. Non-blocking — uvicorn is already running.
+        # ── ShellExecuteW: native UAC elevation ───────────────────────────────
         print("[Dashboard] One-time network setup required.")
         print("[Dashboard] >>> A Windows security dialog will appear — click 'Yes' <<<")
         try:
             ret = ctypes.windll.shell32.ShellExecuteW(
-                None,       # hwnd  (no parent window)
-                "runas",    # verb  (request elevation)
-                bat_path,   # file  (our .bat)
-                None,       # params
-                None,       # working dir
-                0,          # SW_HIDE (run without a visible cmd window)
+                None,
+                "runas",
+                "powershell.exe",
+                ps_args,
+                None,
+                0,
             )
             if int(ret) > 32:
-                # ShellExecuteW returns immediately; bat finishes in ~1 second.
-                # Sleep briefly so the rules are in place before the first retry.
                 time.sleep(2)
-                # CHECK, DO NOT ASSUME. ShellExecuteW succeeding means the
-                # dialog was accepted, not that netsh did what was asked — and
-                # the whole point of this release is not to report an outcome
-                # nobody looked at.
                 still = blocking_firewall_rules()
                 if still:
                     print("[Dashboard] ⚠️  Windows is STILL blocking inbound "
@@ -450,15 +432,6 @@ def _ensure_network_access(*ports: int) -> None:
                           "is run as Administrator.")
         except Exception as e:
             print(f"[Dashboard] Firewall setup error: {e}")
-        finally:
-            # Cleanup after the bat has had time to run
-            def _cleanup(path: str) -> None:
-                time.sleep(5)
-                try:
-                    os.unlink(path)
-                except Exception:
-                    pass
-            threading.Thread(target=_cleanup, args=(bat_path,), daemon=True).start()
         return
 
     # ── macOS ─────────────────────────────────────────────────────────────────
@@ -678,8 +651,9 @@ def _read(name: str) -> str:
 # space, but "large" is not the same as "let them try forever": the point of a
 # limit is that an attacker's cost grows while a person who mistypes their key
 # twice never notices it exists.
-_TOKEN_TTL_SECONDS = 12 * 3600
-_LOGIN_MAX_TRIES   = 6
+_TOKEN_TTL_SECONDS        = 12 * 3600
+_DEVICE_TOKEN_TTL_SECONDS = 7 * 24 * 3600
+_LOGIN_MAX_TRIES          = 6
 _LOGIN_WINDOW      = 300.0      # seconds the counter looks back over
 _LOGIN_LOCKOUT     = 300.0      # seconds an address waits after using them up
 
@@ -738,6 +712,10 @@ class DashboardServer:
         # Set by serve() when the port could not be taken, so the UI can say
         # why the QR code leads nowhere instead of showing it regardless.
         self._bind_error: str = ""
+        # Generate TLS cert eagerly at init when HTTPS is wanted so get_url()
+        # immediately returns https://... on first launch before serve() runs.
+        if self._https_wanted():
+            _ensure_certs()
         self._login_html                  = _read("login.html")
         self._app_html                    = _read("app.html")
         self.app                          = self._build_app()
@@ -752,39 +730,23 @@ class DashboardServer:
         return key
 
     @staticmethod
-    def _ssl_enabled() -> bool:
-        """Is HTTPS switched on? Off unless the user asked for it.
-
-        WHY THE DEFAULT IS PLAIN HTTP, AFTER A RELEASE THAT MADE TLS MANDATORY
-            The certificate has to be self-signed — there is no certificate
-            authority on earth that will vouch for 192.168.1.108 — and a phone
-            treats a self-signed certificate as an attack. Chrome shows a
-            full-page interstitial; a QR scanner that opens links in its own
-            in-app browser often shows nothing at all and offers no way to
-            proceed, because those views deliberately have no "Advanced" button.
-
-            So the practical result of requiring TLS was a dashboard nobody
-            could reach, which is not a more secure product than one they can.
-            The pairing key, the rate limit, the token expiry and the
-            revoke-all-devices fix are all unaffected and all still apply.
-
-            What IS lost over plain HTTP is the AES-GCM layer, because
-            `crypto.subtle` does not exist outside a secure context. The page
-            says so on its own badge rather than pretending, and commands then
-            travel the local network in clear — which is what this dashboard
-            did for every release before this one.
-
-            Turn it on with "dashboard_https": true in config/api_keys.json if
-            the network is one where that matters; the certificate is generated
-            automatically and you will have to accept it once per device.
-        """
+    def _https_wanted() -> bool:
+        """True unless "dashboard_https": false is explicitly set in config/api_keys.json."""
         try:
             import json as _json
             with open(BASE_DIR / "config" / "api_keys.json", "r",
                       encoding="utf-8") as f:
-                if not _json.load(f).get("dashboard_https"):
+                if _json.load(f).get("dashboard_https") is False:
                     return False
         except Exception:
+            pass
+        return True
+
+    @staticmethod
+    def _ssl_enabled() -> bool:
+        """HTTPS is ON by default when a local certificate pair is available.
+        Set "dashboard_https": false in config/api_keys.json to opt out."""
+        if not DashboardServer._https_wanted():
             return False
         certs = BASE_DIR / "config" / "certs"
         return (certs / "jarvis.key").exists() and (certs / "jarvis.crt").exists()
@@ -919,10 +881,25 @@ class DashboardServer:
                                 status_code=401)
 
         @app.get("/auto-login")
-        async def auto_login(key: str = ""):
+        async def auto_login(req: Request, key: str = ""):
             """QR code target — validates one-time key, creates session, redirects phone."""
+            who = _who(req)
+            wait = self._throttle.blocked_for(who)
+            if wait > 0:
+                return HTMLResponse(
+                    f"<html><body style='background:#07090f;color:#f87171;font-family:sans-serif;text-align:center;padding-top:20vh'>"
+                    f"<h2>Too many attempts</h2><p>Try again in {int(wait) + 1} seconds.</p></body></html>",
+                    status_code=429,
+                    headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+                )
             now = time.time()
-            if not key or key not in self._pending_keys or self._pending_keys[key] <= now:
+            cand = str(key or "").strip().upper()
+            matched_key = next(
+                (k for k, exp in list(self._pending_keys.items()) if exp > now and secrets.compare_digest(k, cand)),
+                None,
+            )
+            if not cand or not matched_key:
+                self._throttle.record_failure(who)
                 return HTMLResponse("""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
 <style>
@@ -932,15 +909,19 @@ class DashboardServer:
 </style></head>
 <body><div><h2>Link Expired</h2>
 <p>Press <strong style="color:#dde3ed">Remote Control</strong> in JARVIS to get a new QR code.</p>
-</div></body></html>""")
+</div></body></html>""", status_code=401, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
-            del self._pending_keys[key]
+            self._throttle.clear(who)
+            del self._pending_keys[matched_key]
             tok     = secrets.token_urlsafe(32)
             dev_tok = secrets.token_urlsafe(32)
             self._tokens[tok] = time.time()
-            self._token_keys[tok] = key
-            self._aes_key(key)
-            self._device_sessions[dev_tok] = {"session_key": key}
+            self._token_keys[tok] = matched_key
+            self._aes_key(matched_key)
+            self._device_sessions[dev_tok] = {
+                "session_key": matched_key,
+                "expires_at": now + _DEVICE_TOKEN_TTL_SECONDS,
+            }
 
             if self._connect_callback:
                 self._connect_callback()
@@ -948,6 +929,7 @@ class DashboardServer:
                 {"type": "sys", "text": "Remote connection established via QR code."}
             ))
 
+            import json as _json
             return HTMLResponse(f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
 <style>
@@ -957,27 +939,41 @@ class DashboardServer:
 </style></head>
 <body>
 <script>
-  sessionStorage.setItem('jarvis_token','{tok}');
-  sessionStorage.setItem('jarvis_key','{key}');
-  localStorage.setItem('jarvis_device_token','{dev_tok}');
+  sessionStorage.setItem('jarvis_token',{_json.dumps(tok)});
+  sessionStorage.setItem('jarvis_key',{_json.dumps(matched_key)});
+  localStorage.setItem('jarvis_device_token',{_json.dumps(dev_tok)});
   setTimeout(function(){{location.replace('/')}},400);
 </script>
 <p>Connecting to JARVIS…</p>
-</body></html>""")
+</body></html>""", headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
         @app.post("/api/device-login")
         async def device_login_ep(req: Request):
             """Return a fresh auth token for a previously paired device token."""
+            who = _who(req)
+            wait = self._throttle.blocked_for(who)
+            if wait > 0:
+                return JSONResponse(
+                    {"ok": False, "error": f"Too many attempts. Try again in {int(wait) + 1} seconds."},
+                    status_code=429,
+                )
             try:
                 body = await req.json()
             except Exception:
+                self._throttle.record_failure(who)
                 return JSONResponse({"ok": False}, status_code=400)
-            dev_tok = (body.get("device_token") or "").strip()
-            if not dev_tok or dev_tok not in self._device_sessions:
+            dev_tok = str(body.get("device_token") or "").strip()
+            now = time.time()
+            sess_info = self._device_sessions.get(dev_tok) if dev_tok else None
+            if not sess_info or sess_info.get("expires_at", 0) <= now:
+                if dev_tok:
+                    self._device_sessions.pop(dev_tok, None)
+                self._throttle.record_failure(who)
                 return JSONResponse({"ok": False}, status_code=401)
-            session_key = self._device_sessions[dev_tok]["session_key"]
+            self._throttle.clear(who)
+            session_key = sess_info["session_key"]
             tok = secrets.token_urlsafe(32)
-            self._tokens[tok] = time.time()
+            self._tokens[tok] = now
             self._token_keys[tok] = session_key
             self._aes_key(session_key)
             if self._connect_callback:
@@ -1149,9 +1145,12 @@ class DashboardServer:
             tok = token.strip()
             if not _valid(tok):
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
-            safe = re.sub(r'[/\\]', '', filename)
-            path = self._uploads_dir / safe
-            if not path.exists() or not path.is_file():
+            safe = Path(re.sub(r'[/\\]', '', filename)).name
+            if not safe or safe in (".", ".."):
+                return JSONResponse({"error": "Not found"}, status_code=404)
+            uploads_root = self._uploads_dir.resolve()
+            path = (uploads_root / safe).resolve()
+            if path.parent != uploads_root or not path.exists() or not path.is_file():
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return FileResponse(str(path), filename=safe)
 
@@ -1235,16 +1234,9 @@ class DashboardServer:
         asyncio.get_running_loop().run_in_executor(
             None, report_network_access, PORT, SECURE_PORT)
 
-        # Only make a certificate if HTTPS was actually asked for. Generating
-        # one nobody uses just leaves a private key on disk.
-        try:
-            import json as _json
-            with open(BASE_DIR / "config" / "api_keys.json", "r",
-                      encoding="utf-8") as f:
-                if _json.load(f).get("dashboard_https"):
-                    _ensure_certs()
-        except Exception:
-            pass
+        # Generate TLS cert by default unless user explicitly opted out ("dashboard_https": false)
+        if self._https_wanted():
+            _ensure_certs()
 
         use_ssl  = self._ssl_enabled()
         ssl_key  = BASE_DIR / "config" / "certs" / "jarvis.key"
@@ -1268,9 +1260,8 @@ class DashboardServer:
         else:
             print("[Dashboard] Plain HTTP on your local network. Commands are "
                   "not encrypted; the pairing key still gates access.")
-            print('[Dashboard] For HTTPS set "dashboard_https": true in '
-                  'config/api_keys.json (your phone will ask you to trust the '
-                  'certificate once).')
+            print('[Dashboard] Remove "dashboard_https": false (if set) in '
+                  'config/api_keys.json to re-enable HTTPS.')
 
         cfg = uvicorn.Config(
             self.app, host="0.0.0.0",

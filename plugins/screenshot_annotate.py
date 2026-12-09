@@ -53,9 +53,10 @@ def _get_api_key() -> str:
     except Exception:
         pass
     try:
+        from core import secretstore
         base_dir = Path(__file__).resolve().parent.parent
         cfg = json.loads((base_dir / "config" / "api_keys.json").read_text(encoding="utf-8"))
-        return cfg.get("gemini_api_key", "")
+        return secretstore.reveal(str(cfg.get("gemini_api_key") or ""), "gemini_api_key")
     except Exception:
         return ""
 

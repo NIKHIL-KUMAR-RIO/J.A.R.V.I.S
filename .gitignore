@@ -4,6 +4,8 @@
 # ── Secrets & Credentials (NEVER commit) ─────────────────────────────────────
 # Gemini API keys and per-plugin credentials
 config/api_keys.json
+config/mcp_servers.json
+memory/secure_credentials.enc
 # Dashboard TLS private key and certificate
 config/certs/
 # Linked WhatsApp session storage
@@ -84,3 +86,9 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+uploads/
+dashboard/uploads/
+cloud_state/
+*.db-wal
+*.db-shm
+.github/modernize/

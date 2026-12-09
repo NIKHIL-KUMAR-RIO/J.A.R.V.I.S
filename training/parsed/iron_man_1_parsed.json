@@ -1,0 +1,551 @@
+{
+  "movie": "Iron Man (2008)",
+  "slug": "iron_man_1",
+  "source_file": "iron_man_1.txt",
+  "scene_count": 8,
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "JARVIS giving morning brief to Stark waking him up",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "JARVIS on speaker",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Good morning Sir, It's 7:00 A.M. The weather in Malibu is 72 degrees with scattered clouds. The surf conditions are fair with waist-to-shoulder high lines. High tide will be at 10:52 A.M.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — JARVIS giving morning brief to Stark waking him up."
+    },
+    {
+      "scene_number": 2,
+      "title": "Someone trying to get in a room",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Unauthorized Visitor",
+          "text": "You are not authorized to access this area.",
+          "cues": [
+            "warn"
+          ]
+        }
+      ],
+      "summary": "Iron Man (2008) — Someone trying to get in a room."
+    },
+    {
+      "scene_number": 3,
+      "title": "Starting a new project",
+      "context": "[Garage Banter]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, you up?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "For you, sir, always.",
+          "cues": [
+            "humour"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I'd like to open a new project file, index as Mark II.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Shall I store this on the stark industries central database?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Actually, I don't know who to trust right now. Till further notice, why don't we just keep everything on my private server?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Working on a secret project, are we, sir?",
+          "cues": [
+            "curious"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I don't want this to wind up in the wrong hands. Maybe in mine, it can actually do some good.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — Starting a new project."
+    },
+    {
+      "scene_number": 4,
+      "title": "1st test flight",
+      "context": "[Flight Test]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, are you there?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "At your service, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Engage heads up display.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Check.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Import all preferences from home interface.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Will do sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Stark asking JARVIS for how does things going on",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "All right, what do you say?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I have indeed been uploaded, sir. We're online and ready.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Can we start the virtual walk-around?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Important preferences and calibrating virtual environment.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Do a check on control surfaces.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "As you wish. Test complete. Preparing to power down and begin diagnostics.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Yeah, Tell you what. Do a weather and atc check. Start listening in on ground control.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, there are still terabytes of calculations needed before an actual flight is...",
+          "cues": [
+            "awaring on situation"
+          ]
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Stark interrupts",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis! Sometimes you got to run before you can walk. All right, let's see what this thing can do. What's sr-71's record?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The altitude record for fixed-wing flight is 85,000 feet, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "during flight",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, there is a potential fatal buildup of ice occurring.",
+          "cues": [
+            "warn"
+          ]
+        }
+      ],
+      "summary": "Iron Man (2008) — 1st test flight."
+    },
+    {
+      "scene_number": 5,
+      "title": "Stark taking notes and analyzing his flight",
+      "context": "[Garage Banter]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Notes. Main transducer feels sluggish at plus 40 altitude. Hull pressurization is problematic, I'm thinking icing is the probable factor.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "A very astute observation, sir. Perhaps, if you intend to visit other planets, we should improve the exosystems.",
+          "cues": [
+            "Prasing",
+            "humour"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Connect to the sys. Co. have it reconfigure the shell metals. Use the gold titanium alloy from the seraphim tactical satellite. That should ensure a fuselage integrity while maintaining power-to-weight ratio. Got it?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Yes. Shall I render using proposed specifications?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Thrill me.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Stark seeing news",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "TV News: Tony stark's third annual benefit for the firefighter's family fund has become the place to be for L.A.'s high society.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, we get an invite for that?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I have no record of an invitation, sir. The render is complete.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "What was I thinking?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "You're usually so discreet.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Tell you what. Throw a little hot-rod red paint in there.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Yes, that should help you keep a low profile. The render is complete.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Hey, I like it. Fabricate it, Paint it.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Commencing automated assembly. Estimated completion time is five hours.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Don't wait up for me, honey.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — Stark taking notes and analyzing his flight."
+    },
+    {
+      "scene_number": 6,
+      "title": "Stark came back from a tough flight in mark 3 and getting suit off",
+      "context": "[Garage Banter]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Hey!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "It is a tight fit, sir. Sir, the more you struggle, the more this is going to hurt.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Be gentle. This is my first time. I designed this to come off, so... Hey. I really should be able to...",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Please, try not to move, sir.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — Stark came back from a tough flight in mark 3 and getting suit off."
+    },
+    {
+      "scene_number": 7,
+      "title": "Stark got old reactor with low power in new suit for fight",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How do you think the Mark I chest piece is going to hold up?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The suit's at 48% power and failing, sir. That chest piece was never designed for sustained flight.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Keep me posted.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "during fight",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Redirect all power to chest.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "fires chest laster",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Power reduced to 19%.",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "seeing iron monger thruster",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, it appears that his suit can fly.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Duly noted. Take me to maximum altitude.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "With only 15% power, the odds of reaching that...",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "interrupted by Stark",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I know the math! Do it!",
+          "cues": []
+        },
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "on hight",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "13% power, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Climb!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "11%",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Keep going!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "7% power",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Just leave it on screen!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "2%. We are now running on emergency backup power.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Weapon status?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Repulsors offline. Missiles offline.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — Stark got old reactor with low power in new suit for fight."
+    },
+    {
+      "scene_number": 8,
+      "title": "Stark back at home",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis!",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Welcome home, sir.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man (2008) — Stark back at home."
+    }
+  ]
+}

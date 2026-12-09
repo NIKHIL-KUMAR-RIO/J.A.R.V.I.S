@@ -29,6 +29,7 @@ _LOCK = threading.RLock()
 # Audio constants
 SAMPLE_RATE = 16000
 WINDOW_SIZE = 512  # 32ms at 16kHz
+CONTEXT_SIZE = 64  # Silero VAD v5 requires 64 context samples at 16kHz (576 total)
 DEFAULT_THRESHOLD = 0.50
 DEFAULT_SILENCE_TIMEOUT_MS = 320  # milliseconds of silence to declare end of speech
 
@@ -62,6 +63,7 @@ class SileroVAD:
 
         self._session = None
         self._state = np.zeros((2, 1, 128), dtype=np.float32)
+        self._context = np.zeros((1, CONTEXT_SIZE), dtype=np.float32)
         self._sr_tensor = np.array(SAMPLE_RATE, dtype=np.int64)
         self._buffer = np.array([], dtype=np.float32)
 
@@ -98,6 +100,7 @@ class SileroVAD:
         """Reset internal recurrent states and audio buffer."""
         with self._lock:
             self._state = np.zeros((2, 1, 128), dtype=np.float32)
+            self._context = np.zeros((1, CONTEXT_SIZE), dtype=np.float32)
             self._buffer = np.array([], dtype=np.float32)
             self._speech_active = False
             self._consecutive_speech = 0
@@ -146,16 +149,18 @@ class SileroVAD:
             turn_complete = False
             now = time.monotonic()
 
-            # Process in exact 512-sample (32ms) windows
+            # Process in exact 512-sample (32ms) windows with 64-sample Silero v5 context
             while len(self._buffer) >= WINDOW_SIZE:
                 window = self._buffer[:WINDOW_SIZE].reshape(1, WINDOW_SIZE)
                 self._buffer = self._buffer[WINDOW_SIZE:]
+                model_input = np.concatenate((self._context, window), axis=1)
+                self._context = window[:, -CONTEXT_SIZE:]
 
                 try:
                     outputs = self._session.run(
                         None,
                         {
-                            "input": window,
+                            "input": model_input,
                             "state": self._state,
                             "sr": self._sr_tensor,
                         },
@@ -200,5 +205,11 @@ def get_global_vad() -> SileroVAD:
     global _GLOBAL_VAD
     with _LOCK:
         if _GLOBAL_VAD is None:
-            _GLOBAL_VAD = SileroVAD()
+            th = DEFAULT_THRESHOLD
+            try:
+                from memory.config_manager import get_vad_threshold
+                th = get_vad_threshold()
+            except Exception:
+                pass
+            _GLOBAL_VAD = SileroVAD(threshold=th)
         return _GLOBAL_VAD

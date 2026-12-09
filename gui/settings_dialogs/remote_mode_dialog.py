@@ -201,7 +201,8 @@ class RemoteModeDialog(QDialog):
         self.setFixedSize(540, 580)
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.config_path = config_path or Path("config") / "api_keys.json"
+        from gui.theme import CONFIG_DIR
+        self.config_path = config_path or (CONFIG_DIR / "api_keys.json")
         self.detected_mac = get_mac_address()
 
         self._init_ui()
@@ -755,19 +756,7 @@ class RemoteModeDialog(QDialog):
 
 
 class PhoneControlDialog(QDialog):
-    """Phone Control Permissions & Safety Boundaries.
-    
-    Matches Screenshot 1 (media_1795802982780_e323f8eb.jpg):
-    - Asking before a step from the phone: "Only important steps (recommended)" vs "Every step that changes something"
-    - Master switch: "Let my phone control this computer"
-    - "Requests from the phone run on this computer"
-    - "Screen and webcam pictures to the phone"
-    - "Files from the phone to this computer" (Downloads path)
-    - "Files from this computer to the phone"
-    - Confirming risky steps on the phone: 1x, 2x (recommended), 3x
-    - Buttons: "[ Connect / disconnect the phone ]" and "[ ⛔ Stop everything now ]"
-    - "Recent steps from the phone" with "[ Show ]"
-    """
+    """Phone Control Permissions & Safety Boundaries (wired to telegram_remote)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -776,6 +765,11 @@ class PhoneControlDialog(QDialog):
         self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.checkboxes: dict[str, QCheckBox] = {}
+        self._loading = False
+        try:
+            self._default_folder = str(Path.home() / "Downloads" / "JARVIS")
+        except Exception:
+            self._default_folder = r"C:\Users\ASUS\Downloads\JARVIS"
         self._init_ui()
         self._load_settings()
 
@@ -788,7 +782,7 @@ class PhoneControlDialog(QDialog):
         frame.setStyleSheet(T.frame_style())
         lay = QVBoxLayout(frame)
         lay.setContentsMargins(22, 16, 22, 16)
-        lay.setSpacing(9)
+        lay.setSpacing(8)
 
         # Header
         hdr = QHBoxLayout()
@@ -805,64 +799,42 @@ class PhoneControlDialog(QDialog):
         hdr.addWidget(close_btn)
         lay.addLayout(hdr)
 
-        # Section 1: Asking before a step from the phone
-        lay.addWidget(self._make_section_title("Asking before a step from the phone"))
+        # Section 1: Safety rule
+        lay.addWidget(self._make_section_title("Phone permissions (local Telegram bridge)"))
 
-        desc1 = QLabel(
-            "For what you ask from your phone. Steps that cannot be undone (deleting, "
-            "shutting down, running code) are always asked first. At the computer itself, what "
-            "you ask for is done at once; only steps that cannot be undone are asked.", self
-        )
-        desc1.setWordWrap(True)
-        desc1.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 11px; border: none;")
-        lay.addWidget(desc1)
-
-        # Radios: Only important steps vs Every step
-        self.ask_group = QButtonGroup(self)
-        self.radio_important = QRadioButton("Only important steps (recommended)", self)
-        self.radio_every = QRadioButton("Every step that changes something", self)
-        self._style_radio(self.radio_important)
-        self._style_radio(self.radio_every)
-        self.ask_group.addButton(self.radio_important)
-        self.ask_group.addButton(self.radio_every)
-        self.radio_important.setChecked(True)
-        lay.addWidget(self.radio_important)
-        lay.addWidget(self.radio_every)
-
-        # Subheading for permissions
         perm_intro = QLabel(
-            "Choose what your phone (your Telegram bot) may do on this computer. A change applies to the next message from the phone.",
-            self
+            "Choose what your approved Telegram chat may access on this computer. "
+            "No message from the phone can switch any of these on. Changes apply immediately.",
+            self,
         )
         perm_intro.setWordWrap(True)
-        perm_intro.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 11px; border: none; margin-top: 3px;")
+        perm_intro.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 11px; border: none;")
         lay.addWidget(perm_intro)
 
-        # Download directory
-        try:
-            dl_dir = str(Path.home() / "Downloads" / "JARVIS")
-        except Exception:
-            dl_dir = r"C:\Users\ASUS\Downloads\JARVIS"
-
-        # Checkboxes list
         items = [
-            ("enabled", "Let my phone control this computer",
-             "Off: nothing from the phone reaches this computer — no request, file or picture. Your assistant still answers on the phone, without this computer."),
-            ("allow_commands", "Requests from the phone run on this computer",
-             "What you write or say to your bot is done here: open apps, find files, work through programs..."),
-            ("allow_screen", "Screen and webcam pictures to the phone",
-             "The phone may be sent what is on this screen, or a webcam picture, when you ask for it."),
+            ("start_on_launch", "Start listening when JARVIS launches",
+             "Starts the Telegram remote automatically at launch (only if a bot token is set).", False),
+            ("relay_replies", "Send assistant replies back to Telegram",
+             "Mirrors answers to the phone chat that asked, only for that turn.", True),
+            ("allow_screenshot", "Allow /screen — screenshots to approved phone",
+             "Captures your screen when you send /screen or ask for a screenshot.", False),
+            ("allow_camera", "Allow /cam — webcam pictures to approved phone",
+             "Takes a single webcam snapshot when you send /cam.", False),
             ("allow_download", "Files from the phone to this computer",
-             f"Files you send to your bot are saved in: {dl_dir}"),
-            ("allow_upload", "Files from this computer to the phone",
-             "When you ask (\"send me the report on my desktop\"), the file is sent to your phone.")
+             f"Saves files sent to your bot into: {self._default_folder}", False),
+            ("allow_upload", "Files from this computer to the phone (/get)",
+             f"Allows /get to send files out of: {self._default_folder}", False),
+            ("voice_replies", "Speak answers back as voice notes",
+             "Replies to typed phone commands with audio as well (voice notes always do).", False),
+            ("away_alerts", "Alert my phone if trouble occurs while desk is idle",
+             "Pushes hardware warnings when nobody has used the computer for 10+ minutes.", False),
         ]
 
-        for key, title, sub in items:
+        for key, title, sub, default_val in items:
             row_lay = QVBoxLayout()
-            row_lay.setSpacing(2)
+            row_lay.setSpacing(1)
             cb = QCheckBox(f"  {title}", self)
-            cb.setChecked(True)
+            cb.setChecked(default_val)
             self._style_checkbox(cb)
             cb.toggled.connect(self._auto_save)
             self.checkboxes[key] = cb
@@ -874,48 +846,17 @@ class PhoneControlDialog(QDialog):
             row_lay.addWidget(sub_lbl)
             lay.addLayout(row_lay)
 
-        # Section 2: Confirming risky steps on the phone
-        lay.addWidget(self._make_section_title("Confirming risky steps on the phone"))
-
-        desc2 = QLabel(
-            "Shutting the computer down, deleting or creating a file, running a command and the like are asked on your phone first, with buttons — this many times:",
-            self
-        )
-        desc2.setWordWrap(True)
-        desc2.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 11px; border: none;")
-        lay.addWidget(desc2)
-
-        # Radios 1x, 2x, 3x
-        times_row = QHBoxLayout()
-        times_row.setSpacing(16)
-        self.confirm_group = QButtonGroup(self)
-        self.radio_1x = QRadioButton("1×", self)
-        self.radio_2x = QRadioButton("2× (recommended)", self)
-        self.radio_3x = QRadioButton("3×", self)
-        self._style_radio(self.radio_1x)
-        self._style_radio(self.radio_2x)
-        self._style_radio(self.radio_3x)
-        self.confirm_group.addButton(self.radio_1x)
-        self.confirm_group.addButton(self.radio_2x)
-        self.confirm_group.addButton(self.radio_3x)
-        self.radio_2x.setChecked(True)
-        times_row.addWidget(self.radio_1x)
-        times_row.addWidget(self.radio_2x)
-        times_row.addWidget(self.radio_3x)
-        times_row.addStretch()
-        lay.addLayout(times_row)
-
         desc3 = QLabel(
-            "Every step asked for from the phone is checked first. Ordinary ones run at once; "
-            "sending a message or e-mail, running code and deleting files are always asked, "
-            "like other risky steps; steps that could do serious harm (wiping a drive, switching "
-            "off security) are never done from the phone.", self
+            "Confirmation rule: irreversible actions (deleting files, shutdown, restart, "
+            "sending emails) still pause on the computer HUD and wait for a physical click; "
+            "/undo requires sending /undo twice within 60 seconds.",
+            self,
         )
         desc3.setWordWrap(True)
-        desc3.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 10px; border: none;")
+        desc3.setStyleSheet(f"color: {COLOR_TEXT_DIM}; font-size: 10px; border: none; margin-top: 2px;")
         lay.addWidget(desc3)
 
-        lay.addSpacing(6)
+        lay.addStretch()
 
         # Button Row: [Connect / disconnect the phone] and [Stop everything now]
         btn_row = QHBoxLayout()
@@ -971,14 +912,26 @@ class PhoneControlDialog(QDialog):
         from gui.settings_dialogs.connect_phone_dialog import ConnectYourPhoneDialog
         dlg = ConnectYourPhoneDialog(parent=self)
         dlg.exec()
+        self._load_settings()
 
     def _stop_everything_now(self):
-        if "enabled" in self.checkboxes:
-            self.checkboxes["enabled"].setChecked(False)
+        self._loading = True
+        try:
+            for k in ("start_on_launch", "allow_screenshot", "allow_camera",
+                      "allow_download", "allow_upload", "voice_replies", "away_alerts"):
+                if k in self.checkboxes:
+                    self.checkboxes[k].setChecked(False)
+        finally:
+            self._loading = False
         self._auto_save()
+        try:
+            from plugins import telegram_remote
+            telegram_remote.run({"action": "stop"})
+        except Exception:
+            pass
         QMessageBox.warning(
             self, "Phone Control Stopped",
-            "⛔ Phone control has been stopped.\n\nNothing sent from your phone will reach this computer until you re-enable it."
+            "⛔ Telegram remote has been stopped and remote screen/camera/file permissions were turned off."
         )
 
     def _show_recent_steps(self):
@@ -1002,44 +955,58 @@ class PhoneControlDialog(QDialog):
         QMessageBox.information(self, "Recent Steps from the Phone", content)
 
     def _load_settings(self):
+        self._loading = True
         try:
-            from memory.config_manager import load_api_keys
-            cfg = load_api_keys()
-            p_cfg = cfg.get("phone_control", {})
-            for k, cb in self.checkboxes.items():
-                cb.setChecked(p_cfg.get(k, True))
-
-            if p_cfg.get("ask_mode") == "every":
-                self.radio_every.setChecked(True)
-            else:
-                self.radio_important.setChecked(True)
-
-            cnt = p_cfg.get("confirm_count", 2)
-            if cnt == 1:
-                self.radio_1x.setChecked(True)
-            elif cnt == 3:
-                self.radio_3x.setChecked(True)
-            else:
-                self.radio_2x.setChecked(True)
+            from memory.config_manager import get_plugin_config
+            tg_cfg = get_plugin_config("telegram_remote")
+            self.checkboxes["start_on_launch"].setChecked(bool(tg_cfg.get("start_on_launch", False)))
+            self.checkboxes["relay_replies"].setChecked(bool(tg_cfg.get("relay_replies", True)))
+            self.checkboxes["allow_screenshot"].setChecked(bool(tg_cfg.get("allow_screenshot", False)))
+            self.checkboxes["allow_camera"].setChecked(bool(tg_cfg.get("allow_camera", False)))
+            self.checkboxes["allow_download"].setChecked(bool(str(tg_cfg.get("inbox_folder") or "").strip()))
+            self.checkboxes["allow_upload"].setChecked(bool(str(tg_cfg.get("share_folder") or "").strip()))
+            self.checkboxes["voice_replies"].setChecked(bool(tg_cfg.get("voice_replies", False)))
+            self.checkboxes["away_alerts"].setChecked(bool(tg_cfg.get("away_alerts", False)))
+            self._saved_inbox = str(tg_cfg.get("inbox_folder") or "").strip()
+            self._saved_share = str(tg_cfg.get("share_folder") or "").strip()
         except Exception:
-            pass
+            self._saved_inbox = ""
+            self._saved_share = ""
+        finally:
+            self._loading = False
 
     def _auto_save(self):
+        if self._loading:
+            return
         try:
-            from memory.config_manager import update_config
-            p_cfg = {}
-            for k, cb in self.checkboxes.items():
-                p_cfg[k] = cb.isChecked()
+            from memory.config_manager import get_plugin_config, save_plugin_config
+            cur = get_plugin_config("telegram_remote")
 
-            p_cfg["ask_mode"] = "every" if self.radio_every.isChecked() else "important"
-            if self.radio_1x.isChecked():
-                p_cfg["confirm_count"] = 1
-            elif self.radio_3x.isChecked():
-                p_cfg["confirm_count"] = 3
-            else:
-                p_cfg["confirm_count"] = 2
+            dl_on = self.checkboxes["allow_download"].isChecked()
+            ul_on = self.checkboxes["allow_upload"].isChecked()
 
-            update_config(phone_control=p_cfg)
+            inbox_val = ""
+            if dl_on:
+                inbox_val = str(cur.get("inbox_folder") or "").strip() or getattr(self, "_saved_inbox", "") or self._default_folder
+                Path(inbox_val).mkdir(parents=True, exist_ok=True)
+                self._saved_inbox = inbox_val
+
+            share_val = ""
+            if ul_on:
+                share_val = str(cur.get("share_folder") or "").strip() or getattr(self, "_saved_share", "") or self._default_folder
+                Path(share_val).mkdir(parents=True, exist_ok=True)
+                self._saved_share = share_val
+
+            save_plugin_config("telegram_remote", {
+                "start_on_launch": self.checkboxes["start_on_launch"].isChecked(),
+                "relay_replies": self.checkboxes["relay_replies"].isChecked(),
+                "allow_screenshot": self.checkboxes["allow_screenshot"].isChecked(),
+                "allow_camera": self.checkboxes["allow_camera"].isChecked(),
+                "inbox_folder": inbox_val,
+                "share_folder": share_val,
+                "voice_replies": self.checkboxes["voice_replies"].isChecked(),
+                "away_alerts": self.checkboxes["away_alerts"].isChecked(),
+            })
         except Exception:
             pass
 

@@ -21,6 +21,7 @@ import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 from core import telemetry
 
@@ -31,6 +32,7 @@ _SERVER_INSTANCE: Optional[HTTPServer] = None
 _SERVER_THREAD: Optional[threading.Thread] = None
 _SERVER_PORT: int = 8088
 _SERVER_LOCK = threading.RLock()
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 
 
 class TelemetryHandler(BaseHTTPRequestHandler):
@@ -40,7 +42,24 @@ class TelemetryHandler(BaseHTTPRequestHandler):
         # Silence default stderr spam to keep JARVIS console pristine
         pass
 
+    def _is_trusted_local_request(self) -> bool:
+        """Verify Host and optional Origin/Referer belong to loopback (blocks DNS rebinding/CSRF)."""
+        host = (self.headers.get("Host") or "").split(":", 1)[0].strip().lower()
+        if host and host not in _LOCAL_HOSTS:
+            return False
+        for hdr in ("Origin", "Referer"):
+            val = self.headers.get(hdr)
+            if val:
+                parsed = urlparse(val)
+                h = (parsed.hostname or "").lower()
+                if h not in _LOCAL_HOSTS:
+                    return False
+        return True
+
     def do_GET(self):
+        if not self._is_trusted_local_request():
+            self.send_error(403, "Forbidden")
+            return
         url_path = self.path.split("?")[0]
 
         if url_path in ("/", "/index.html", "/telemetry"):
@@ -61,7 +80,6 @@ class TelemetryHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(payload)
@@ -70,6 +88,9 @@ class TelemetryHandler(BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
 
     def do_POST(self):
+        if not self._is_trusted_local_request():
+            self.send_error(403, "Forbidden")
+            return
         url_path = self.path.split("?")[0]
         if url_path == "/api/reset":
             telemetry.reset_session()
@@ -77,7 +98,6 @@ class TelemetryHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(payload)
         else:
@@ -103,8 +123,8 @@ def start_server(port: int = 8088) -> str:
             chosen_port = port + 1
 
         try:
-            # Dual-stack or IPv4 localhost
-            _SERVER_INSTANCE = HTTPServer(("0.0.0.0", chosen_port), TelemetryHandler)
+            # Loopback-only binding prevents unauthenticated LAN access
+            _SERVER_INSTANCE = HTTPServer(("127.0.0.1", chosen_port), TelemetryHandler)
             _SERVER_PORT = chosen_port
 
             def _serve():

@@ -52,7 +52,7 @@ PLUGIN = {
             },
             "name": {
                 "type": "STRING",
-                "description": "User's display name for enrollment (defaults to 'Sir').",
+                "description": "User's display name for enrollment (defaults to the configured user name or 'User').",
             },
             "timeout": {
                 "type": "INTEGER",
@@ -64,31 +64,73 @@ PLUGIN = {
 }
 
 
+def _configured_user_name() -> str:
+    try:
+        from memory.config_manager import get_user_name
+        return str(get_user_name() or "").strip()
+    except Exception:
+        return ""
+
+
+def _resolve_enroll_name(raw_name: str) -> str:
+    cleaned = str(raw_name or "").strip()
+    if cleaned and cleaned.lower() != "sir":
+        return cleaned
+    configured = _configured_user_name()
+    if configured:
+        return configured
+    return "User"
+
+
+def _resolve_salutation(fallback: str = "Sir") -> str:
+    configured = _configured_user_name()
+    return configured or fallback
+
+
 def run(parameters: Dict[str, Any], player=None, session_memory=None) -> str:
     """Run Face Lock plugin."""
     try:
         p = parameters or {}
         action = str(p.get("action") or "status").strip().lower()
-        name = str(p.get("name") or "Sir").strip()
+        raw_name = str(p.get("name") or "").strip()
         timeout = int(p.get("timeout") or 45)
+        salutation = _resolve_salutation()
 
         # ── Action: Enroll ────────────────────────────────────────────────────
         if action == "enroll":
-            target_name = name if name and name.lower() != "sir" else "Nikhil"
+            target_name = _resolve_enroll_name(raw_name)
             if player is not None:
                 try:
-                    player.write_log(f"BIOMETRICS: Starting face enrollment for '{target_name}' (Addressed as Sir)...")
+                    player.write_log(
+                        f"BIOMETRICS: Starting face enrollment for '{target_name}' — capturing 3 camera photos..."
+                    )
                 except Exception:
                     pass
 
-            ok, msg = enroll_face(name=target_name, samples_needed=3)
+            def _on_sample(idx: int, total: int, frame) -> None:
+                if player is None:
+                    return
+                try:
+                    import cv2
+                    ok_enc, buf = cv2.imencode(".jpg", frame)
+                    if ok_enc:
+                        player.show_camera_frame(buf.tobytes())
+                except Exception:
+                    pass
+                try:
+                    player.write_log(f"BIOMETRICS: Captured photo {idx}/{total} for '{target_name}'.")
+                except Exception:
+                    pass
+
+            ok, msg = enroll_face(name=target_name, samples_needed=3, on_sample=_on_sample)
 
             if ok:
                 if player is not None:
                     try:
                         hud_text = (
                             f"Subject Name: {target_name}\n"
-                            f"Salutation: Sir\n"
+                            f"Salutation: {salutation}\n"
+                            f"Samples Captured: 3 camera photos\n"
                             f"Engine: YuNet 320 + SFace 128-d Vector\n"
                             f"Biometric State: ENROLLED & ACTIVE\n\n"
                             f"Workstation is now secured with offline biometric recognition."
@@ -97,7 +139,7 @@ def run(parameters: Dict[str, Any], player=None, session_memory=None) -> str:
                         player.write_log(f"BIOMETRICS: Successfully enrolled profile for '{target_name}'.")
                     except Exception:
                         pass
-                return f"Face enrollment complete for {target_name}. Your biometric profile is saved and operational, Sir."
+                return f"Face enrollment complete for {target_name}. Three camera photos captured and your biometric profile is active, {salutation}."
             else:
                 return f"Enrollment incomplete: {msg}"
 
@@ -111,7 +153,7 @@ def run(parameters: Dict[str, Any], player=None, session_memory=None) -> str:
                     try:
                         hud_text = (
                             f"Identified Subject: {matched_name}\n"
-                            f"Salutation: Sir\n"
+                            f"Salutation: {salutation}\n"
                             f"Confidence Match: {conf_pct}%\n"
                             f"Model: SFace Cosine Metric ({score:.3f})\n"
                             f"Access Status: GRANTED"
@@ -120,7 +162,7 @@ def run(parameters: Dict[str, Any], player=None, session_memory=None) -> str:
                         player.write_log(f"BIOMETRICS: Recognized {matched_name} ({conf_pct}% confidence).")
                     except Exception:
                         pass
-                return f"Identity verified: {matched_name}, with {conf_pct} percent match confidence. Good to see you, Sir."
+                return f"Identity verified: {matched_name}, with {conf_pct} percent match confidence. Good to see you, {salutation}."
 
             elif matched_name == "Unknown Individual":
                 if player is not None:
@@ -168,7 +210,7 @@ def run(parameters: Dict[str, Any], player=None, session_memory=None) -> str:
                 except Exception:
                     pass
             lock_workstation()
-            return "Locking workstation now, Sir."
+            return f"Locking workstation now, {salutation}."
 
         # ── Action: Status ────────────────────────────────────────────────────
         else:

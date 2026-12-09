@@ -34,13 +34,68 @@ if _platform.system() == "Windows":
 # nothing and makes the app launch the same way in every locale.
 import sys as _sys
 
+
+class _NullStream:
+    """Fallback text stream when PyInstaller runs with console=False (stdout/stderr is None)."""
+    encoding = "utf-8"
+
+    def write(self, data):
+        return len(data) if data else 0
+
+    def writelines(self, lines):
+        pass
+
+    def flush(self):
+        pass
+
+    def isatty(self):
+        return False
+
+
 for _stream in ("stdout", "stderr"):
     try:
         _s = getattr(_sys, _stream, None)
-        if _s is not None and hasattr(_s, "reconfigure"):
+        if _s is None:
+            setattr(_sys, _stream, _NullStream())
+        elif hasattr(_s, "reconfigure"):
             _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass          # pythonw / redirected pipes / anything exotic — never fatal
+
+if _platform.system() == "Windows" and getattr(_sys, "frozen", False):
+    import ctypes as _ctypes2
+    import os as _os
+    from pathlib import Path as _Path
+    _base_dir = _Path(_sys.executable).parent
+    _meipass = _Path(getattr(_sys, "_MEIPASS", _base_dir))
+    for _d in [
+        _base_dir,
+        _base_dir / "_internal",
+        _base_dir / "_internal" / "PyQt6" / "Qt6" / "bin",
+        _base_dir / "_internal" / "PyQt6" / "Qt6" / "plugins" / "platforms",
+        _meipass,
+        _meipass / "PyQt6" / "Qt6" / "bin",
+        _meipass / "PyQt6" / "Qt6" / "plugins" / "platforms",
+    ]:
+        if _d.is_dir():
+            try:
+                _os.add_dll_directory(str(_d))
+            except Exception:
+                pass
+            _os.environ["PATH"] = str(_d) + _os.pathsep + _os.environ.get("PATH", "")
+    for _qt_bin in [_meipass / "PyQt6" / "Qt6" / "bin", _base_dir / "_internal" / "PyQt6" / "Qt6" / "bin"]:
+        if _qt_bin.is_dir():
+            try:
+                _ctypes2.windll.kernel32.SetDllDirectoryW(str(_qt_bin))
+            except Exception:
+                pass
+            break
+    for _plugins_dir in [_meipass / "PyQt6" / "Qt6" / "plugins", _base_dir / "_internal" / "PyQt6" / "Qt6" / "plugins"]:
+        if _plugins_dir.is_dir():
+            _os.environ["QT_PLUGIN_PATH"] = str(_plugins_dir)
+            _os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"] = str(_plugins_dir / "platforms")
+            break
+    _os.environ.setdefault("QT_QPA_PLATFORM", "windows")
 
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -94,21 +149,24 @@ from actions.web_search        import _news as _fetch_news_sync
 from memory.config_manager     import (
     get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
     get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
-    get_wake_word_enabled, save_wake_word_enabled,    get_input_device, get_output_device,
-    get_vad_enabled,
+    get_wake_word_enabled, save_wake_word_enabled, get_clap_wake_enabled,
+    get_input_device, get_output_device, get_vad_enabled, get_vad_threshold,
 )
 from core                     import gemini as _gemini
 from core.plugin_loader        import discover_plugins
 from core                      import undo as undo_stack
 from core                      import confirm as confirm_gate
 from core                      import audio_devices
+from core                      import inputlock
 from core.action_loader        import discover_actions
 from core.echo                 import EchoGuard
 from core.viseme               import VisemeStream
+from core.security_gate        import get_security_gate
 from core.silero_vad           import get_global_vad, is_available as vad_is_available
 from core.wake_word            import (
     WakeWordDetector, is_ready as wake_is_ready, install_and_download as wake_install,
 )
+from core.clap_wake            import ClapWakeDetector
 
 # How long the assistant stays awake with no user speech before it auto-sleeps
 # again (wake-word mode only).
@@ -116,20 +174,32 @@ WAKE_SLEEP_TIMEOUT = 300.0   # seconds (5 minutes)
 
 def get_base_dir():
     if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent
+
+
+def get_resource_dir():
+    if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass and (Path(meipass) / "core").is_dir():
             return Path(meipass)
         return Path(sys.executable).parent
     return Path(__file__).resolve().parent
 
+
 BASE_DIR        = get_base_dir()
+RESOURCE_DIR    = get_resource_dir()
 import os
 try:
     os.chdir(BASE_DIR)
 except Exception:
     pass
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
-PROMPT_PATH     = BASE_DIR / "core" / "prompt.txt"
+PROMPT_PATH     = (
+    (BASE_DIR / "core" / "prompt.txt")
+    if (BASE_DIR / "core" / "prompt.txt").is_file()
+    else (RESOURCE_DIR / "core" / "prompt.txt")
+)
 # The conversation's model. A NAME, not a decision: the ladder lives in
 # core/gemini.py and this is only whichever rung is currently in use, kept here
 # as a module attribute because plugins read it (chat_takeover asks main for it
@@ -357,8 +427,19 @@ def _render_prompt(template: str, values: dict) -> str:
 
 
 def _get_api_key() -> str:
-    with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    try:
+        from memory.config_manager import get_gemini_key
+        k = get_gemini_key()
+        if k:
+            return str(k).strip()
+    except Exception:
+        pass
+    try:
+        from core import secretstore
+        with open(API_CONFIG_PATH, "r", encoding="utf-8") as f:
+            return secretstore.reveal(str(json.load(f).get("gemini_api_key") or ""), "gemini_api_key").strip()
+    except Exception:
+        return ""
 
 
 def _load_system_prompt() -> str:
@@ -491,6 +572,8 @@ TOOL_DECLARATIONS = [
             "Save an important personal fact about the user to long-term memory. "
             "Call this silently whenever the user reveals something worth remembering: "
             "name, age, city, job, preferences, hobbies, relationships, projects, or future plans. "
+            "A question they ask or a task they give is not such a fact, and neither is the "
+            "conversation itself — a greeting, what was just asked, how it went. "
             "Do NOT call for: weather, reminders, searches, or one-time commands. "
             "Do NOT announce that you are saving — just call it silently. "
             "Values must be in English regardless of the conversation language."
@@ -649,12 +732,21 @@ class JarvisLive:
         # loop as words arrive, drained by the playback loop against the audio.
         self._visemes              = VisemeStream()
         self._last_out_logged      = ""      # de-dupes a re-sent transcript tail
+        self._voice_in_buf         = []      # current turn voice transcript for confirm_gate
+        self._voice_turn_committed = False
         # Push-to-talk
         self._ptt_enabled          = False
         self._ptt_held             = False
         self._ptt                  = None    # core.hotkey.PushToTalk
         self._out_level            = 0.0     # level of the audio being played right now
         self._echo                 = EchoGuard()
+        # Unified Face + Voice + Passphrase security gate
+        self._security             = get_security_gate()
+        self._auth_audio_buf       = deque(maxlen=64)  # ~4s rolling 16kHz PCM for passive voice ID
+        self._auth_buf_lock        = threading.Lock()
+        self._enroll_active        = False
+        self._enroll_lock          = threading.Lock()
+        self._enroll_chunks: list  = []
         # Neural Voice Activity Detection (Silero VAD)
         self._vad                  = get_global_vad() if vad_is_available() else None
         # `stream.write()` returns when the buffer accepts the audio, not when the
@@ -672,6 +764,7 @@ class JarvisLive:
         self.ui.on_push_to_talk   = self.set_push_to_talk
         self.ui.ptt_hold          = self._on_ptt
         self.ui.on_text_command   = self._on_text_command
+        self.ui.should_redact_input = lambda _txt: self._security.is_challenged()
         self.ui.on_remote_clicked = self._make_remote_key
         self.ui.on_interrupt      = self.interrupt
         self.ui.on_voice_change   = self._on_voice_change     # voice picker → rebuild session
@@ -705,14 +798,23 @@ class JarvisLive:
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
         self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
 
-        _base_dir = BASE_DIR
         _inline_names = {t["name"] for t in TOOL_DECLARATIONS}
+        _actions_dir = (
+            (BASE_DIR / "actions")
+            if (BASE_DIR / "actions").is_dir() and any((BASE_DIR / "actions").glob("*.py"))
+            else (RESOURCE_DIR / "actions")
+        )
+        _plugins_dir = (
+            (BASE_DIR / "plugins")
+            if (BASE_DIR / "plugins").is_dir() and any((BASE_DIR / "plugins").glob("*.py"))
+            else (RESOURCE_DIR / "plugins")
+        )
 
         # File-backed tools: every actions/*.py with a TOOL dict, discovered the
         # same way plugins are. Reserved names = the inline tools above, so an
         # action can never shadow one.
         self._action_registry = discover_actions(
-            actions_dir=_base_dir / "actions",
+            actions_dir=_actions_dir,
             reserved_names=_inline_names,
             logger=lambda msg: print(f"[Actions] {msg}"),
         )
@@ -721,7 +823,7 @@ class JarvisLive:
         # Plugins must not collide with either an inline tool or a discovered action.
         _core_names = _inline_names | self._action_registry.names()
         self._plugin_registry = discover_plugins(
-            plugins_dir=_base_dir / "plugins",
+            plugins_dir=_plugins_dir,
             core_tool_names=_core_names,
             # Console gets the full boot transcript; the activity log gets only
             # what the user has to know about. Every plugin loading correctly is
@@ -733,6 +835,7 @@ class JarvisLive:
         self.ui.get_plugins = self._plugin_registry.list_for_ui
         self.ui.get_plugin_settings = self._plugin_registry.settings_schemas  # ⚙ settings tab
         self.ui.request_say = self.plugin_say   # plugins: mid-task speech channel
+        self.ui.capture_voice_sample = self.capture_voice_sample
 
         self.ui.tool_catalog = self._tool_catalog
         self.ui.run_tool     = self._run_tool_for_plugin
@@ -764,13 +867,23 @@ class JarvisLive:
         except Exception as e:
             print(f"[Routines] unavailable, using the fixed schedules: {e}")
 
-        # ── Wake word ────────────────────────────────────────────────────────
+        # The input lock (core/inputlock): optional overlay/plugin input gate.
+        try:
+            inputlock.attach(self.ui, can_speak=lambda: bool(getattr(self, "session", None)
+                                                             and getattr(self, "_loop", None)))
+            inputlock.on_release(self._after_unlock)
+        except Exception as e:
+            print(f"[InputLock] unavailable: {e}")
+
+        # ── Wake word + Double-clap wake ─────────────────────────────────────
         # _awake gates the mic (see _listen_audio) and the background speakers.
         # It is True whenever wake word is OFF, so default behaviour is unchanged.
         self._wake_enabled     = get_wake_word_enabled()
+        self._clap_enabled     = get_clap_wake_enabled()
         self._awake            = not self._wake_enabled
         self._has_connected    = False
         self._wake_detector: WakeWordDetector | None = None
+        self._clap_detector: ClapWakeDetector | None = None
         self._wake_sleep_timeout = WAKE_SLEEP_TIMEOUT
 
         # Restore the saved push-to-talk preference. Doing it here rather than
@@ -787,6 +900,7 @@ class JarvisLive:
         self.ui.on_wake_toggle   = self._ui_wake_toggle   # (enable: bool) -> str
         self.ui.on_wake_manual   = self._ui_wake_manual   # () -> toggle awake/asleep
         self.ui.on_wake_install  = self._ui_wake_install  # () -> (ok, msg)
+        self.ui.on_clap_toggle   = self._ui_clap_toggle   # (enable: bool) -> bool
 
     # ── Wake word: state machine ─────────────────────────────────────────────
 
@@ -796,28 +910,64 @@ class JarvisLive:
         ready = bool(self._wake_detector and self._wake_detector.ready) or wake_is_ready()
         return {"enabled": self._wake_enabled, "awake": self._awake, "ready": ready}
 
-    def _ensure_wake_detector(self) -> bool:
-        """Load the detector once (model loads on first start). Idempotent."""
-        if self._wake_detector is None:
-            self._wake_detector = WakeWordDetector(
-                on_detect=self._on_wake_detected,
+    def _ensure_clap_detector(self) -> bool:
+        """Start double-clap detector if enabled. Idempotent."""
+        if not self._clap_enabled:
+            if self._clap_detector is not None:
+                self._clap_detector.stop()
+            return False
+        if self._clap_detector is None:
+            self._clap_detector = ClapWakeDetector(
+                on_detect=self._on_clap_detected,
+                samplerate=SEND_SAMPLE_RATE,
                 logger=lambda m: print(f"[Wake] {m}"),
-                notify=lambda m: self.ui.write_log(f"SYS: {m}"),
             )
-
-        if not self._wake_detector.ready:
-            return self._wake_detector.start()
+        if not self._clap_detector.ready:
+            return self._clap_detector.start()
         return True
+
+    def _ensure_wake_detector(self) -> bool:
+        """Load the detectors once (wake word model + double-clap). Idempotent."""
+        wake_ok = False
+        if wake_is_ready():
+            if self._wake_detector is None:
+                self._wake_detector = WakeWordDetector(
+                    on_detect=self._on_wake_detected,
+                    logger=lambda m: print(f"[Wake] {m}"),
+                    notify=lambda m: self.ui.write_log(f"SYS: {m}"),
+                )
+            wake_ok = self._wake_detector.ready or self._wake_detector.start()
+        clap_ok = self._ensure_clap_detector()
+        return bool(wake_ok or clap_ok)
+
+    def _wake_prompt_hint(self) -> str:
+        wake_up = bool(self._wake_detector and self._wake_detector.ready)
+        clap_up = bool(self._clap_enabled and self._clap_detector and self._clap_detector.ready)
+        if wake_up and clap_up:
+            return "Say 'Hey Jarvis' or clap twice to wake me."
+        if clap_up:
+            return "Clap twice to wake me."
+        return "Say 'Hey Jarvis' to wake me."
 
     def _on_wake_detected(self) -> None:
         """Called from the detector thread when 'Hey Jarvis' is heard."""
         self.wake(reason="wake word")
 
+    def _on_clap_detected(self) -> None:
+        """Called from the clap detector thread when a double clap is heard."""
+        self.wake(reason="double clap")
+
     def wake(self, reason: str = "wake word") -> None:
+        if self.session is None:
+            return
         if self._awake:
             return
         self._awake = True
         self._last_user_speech = time.monotonic()   # start the auto-sleep clock now
+        if self._clap_detector is not None:
+            self._clap_detector.reset()
+        if self._vad is not None:
+            self._vad.reset()
         if not self.ui.muted:
             self.ui.set_state("LISTENING")
         self.ui.write_log(f"SYS: Awake — {reason}.")
@@ -826,9 +976,12 @@ class JarvisLive:
         if not self._awake:
             return
         self._awake = False
+        self._security.lock()
+        if self._clap_detector is not None:
+            self._clap_detector.reset()
         self.set_speaking(False)
         self.ui.set_state("SLEEPING")
-        self.ui.write_log(f"SYS: Sleeping — {reason}. Say 'Hey Jarvis' to wake me.")
+        self.ui.write_log(f"SYS: Sleeping — {reason}. {self._wake_prompt_hint()}")
 
     async def _run_sleep_watch(self) -> None:
         """Auto-sleep after the configured silence window (wake-word mode only)."""
@@ -865,12 +1018,25 @@ class JarvisLive:
 
     def _ui_wake_manual(self) -> None:
         """Manual sleep/wake button in the UI."""
-        if not self._wake_enabled:
+        if not self._wake_enabled or self.session is None:
             return
         if self._awake:
             self.sleep(reason="you tapped sleep")
         else:
             self.wake(reason="you tapped wake")
+
+    def _ui_clap_toggle(self, enable: bool) -> bool:
+        """Enable/disable double-clap wake alongside wake-word gating."""
+        self._clap_enabled = bool(enable)
+        if self._clap_enabled:
+            if self._wake_enabled:
+                self._ensure_clap_detector()
+            self.ui.write_log("SYS: Double-clap wake enabled (active while sleeping).")
+        else:
+            if self._clap_detector is not None:
+                self._clap_detector.stop()
+            self.ui.write_log("SYS: Double-clap wake disabled.")
+        return self._clap_enabled
 
     def _ui_wake_install(self) -> tuple[bool, str]:
         """Download openwakeword + the model (runs in a UI worker thread)."""
@@ -906,6 +1072,121 @@ class JarvisLive:
             asyncio.run_coroutine_threadsafe(_say(), loop)
         except Exception as e:
             print(f"[PluginSay] {e}")
+
+    def capture_voice_sample(
+        self,
+        min_speech_s: float = 1.2,
+        max_wait_s: float = 16.0,
+        max_clip_s: float = 5.0,
+        expect_tts: bool = True,
+    ):
+        """
+        Thread-safe speech-gated capture from the live mic stream for voice enrollment.
+        Waits for JARVIS to finish speaking, then waits for real human speech (Silero VAD + RMS)
+        before recording up to `max_clip_s` seconds. Returns 1-D float32 array or None on timeout.
+        """
+        # 1. Wait for JARVIS to finish speaking the prompt + echo tail
+        if expect_tts:
+            wait_start = time.monotonic()
+            saw_speaking = False
+            while (time.monotonic() - wait_start) < 4.5:
+                with self._speaking_lock:
+                    sp = self._is_speaking
+                if sp:
+                    saw_speaking = True
+                    break
+                time.sleep(0.05)
+
+            finish_deadline = time.monotonic() + (10.0 if saw_speaking else 2.5)
+            while time.monotonic() < finish_deadline:
+                with self._speaking_lock:
+                    sp = self._is_speaking
+                if not sp and not self._tail_active():
+                    break
+                time.sleep(0.05)
+            time.sleep(0.25)
+
+        vad = None
+        if vad_is_available():
+            try:
+                from core.silero_vad import SileroVAD
+                vad = SileroVAD(threshold=0.45)
+            except Exception:
+                vad = None
+
+        with self._enroll_lock:
+            self._enroll_chunks.clear()
+            self._enroll_active = True
+
+        captured = []
+        heard_speech = False
+        listen_start = time.monotonic()
+        last_speech_at = 0.0
+        speech_frames = 0
+
+        try:
+            while True:
+                now = time.monotonic()
+                with self._enroll_lock:
+                    batch = list(self._enroll_chunks)
+                    self._enroll_chunks.clear()
+
+                for chunk, lvl in batch:
+                    is_voice = False
+                    if vad is not None:
+                        vres = vad.process_chunk(chunk)
+                        is_voice = bool((vres.get("is_speech") or vres.get("speech_active")) and lvl >= 0.04)
+                    else:
+                        is_voice = lvl >= 0.12
+
+                    if not heard_speech:
+                        if is_voice:
+                            speech_frames += 1
+                            captured.append(chunk)
+                            if speech_frames >= 2:
+                                heard_speech = True
+                                last_speech_at = now
+                        else:
+                            # Keep at most 1 pre-roll frame so leading consonant isn't clipped
+                            captured = [chunk]
+                            speech_frames = 0
+                    else:
+                        captured.append(chunk)
+                        if is_voice:
+                            last_speech_at = now
+
+                total_s = sum(len(c) for c in captured) / float(SEND_SAMPLE_RATE)
+                if not heard_speech:
+                    if (now - listen_start) >= max_wait_s:
+                        return None
+                else:
+                    if total_s >= max_clip_s:
+                        break
+                    if total_s >= min_speech_s and (now - last_speech_at) >= 0.85:
+                        break
+
+                time.sleep(0.05)
+        finally:
+            with self._enroll_lock:
+                self._enroll_active = False
+                self._enroll_chunks.clear()
+            if self._vad is not None:
+                self._vad.reset()
+
+        if not captured:
+            return None
+        pcm_int16 = np.concatenate([np.asarray(c, dtype=np.int16).reshape(-1) for c in captured])
+        waveform = pcm_int16.astype(np.float32) / 32768.0
+
+        from core.speaker_id import trim_silence
+        trimmed = trim_silence(waveform)
+        if len(trimmed) < int(SEND_SAMPLE_RATE * 0.8):
+            return None
+        peak = float(np.max(np.abs(trimmed)))
+        rms = float(np.sqrt(np.mean(trimmed ** 2)))
+        if peak < 0.025 or rms < 0.004:
+            return None
+        return waveform
 
     # ── stall watchdog ───────────────────────────────────────────────────────
 
@@ -1064,8 +1345,20 @@ class JarvisLive:
         return (url, key, f"{url}/auto-login?key={key}", manual,
                 getattr(self._dashboard, "_bind_error", "") or "")
 
+    def _auth_pcm_snapshot(self):
+        with self._auth_buf_lock:
+            if not self._auth_audio_buf:
+                return None
+            chunks = list(self._auth_audio_buf)
+        arr = np.concatenate([np.asarray(c, dtype=np.int16).reshape(-1) for c in chunks])
+        return arr if arr.size >= 6000 else None
+
     def _on_text_command(self, text: str):
         if not self._loop or not self.session:
+            self.ui.write_log(
+                "SYS: No Gemini key and no local engine set up yet — open "
+                "⚙ → ENGINE & PROVIDERS and choose MY OWN SETUP, or add a Gemini key."
+            )
             return
         # Respect wake-word sleep: a typed command must not be answered while
         # asleep either (the sleep gate is not just for the mic). Wake first with
@@ -1073,6 +1366,28 @@ class JarvisLive:
         if self._wake_enabled and not self._awake:
             self.ui.write_log("SYS: I'm asleep — say 'Hey Jarvis' or tap WAKE NOW first.")
             return
+        self._security.record_activity()
+        low = text.strip().lower()
+        if low.startswith(("/passphrase ", "/unlock ")) or self._security.is_challenged():
+            cand = text.strip().split(None, 1)[1] if low.startswith(("/passphrase ", "/unlock ")) and " " in text.strip() else text.strip()
+            if low in ("cancel", "/cancel"):
+                self._security.clear_challenge()
+                self.ui.write_log("AUTH: Passphrase challenge cancelled.")
+                return
+            ok, msg = self._security.verify_passphrase(cand)
+            self.ui.write_log(f"AUTH: {msg}")
+            if ok:
+                asyncio.run_coroutine_threadsafe(
+                    self.session.send_client_content(
+                        turns={"role": "user", "parts": [{
+                            "text": "[AUTH_VERIFIED] The user verified their recovery passphrase. Proceed with their request."
+                        }]},
+                        turn_complete=True,
+                    ),
+                    self._loop,
+                )
+            return
+        confirm_gate.on_user_message(text, channel=confirm_gate.resolve_channel("desktop"))
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
                 turns={"role": "user", "parts": [{"text": text}]},
@@ -1264,21 +1579,31 @@ class JarvisLive:
             f"treat it strictly as ambient noise — IGNORE IT ENTIRELY, do not reply to it, and NEVER switch languages.\n\n"
         )
 
-        # Persona Engine archetype override (FRIDAY, ULTRON, EDITH)
+        # Persona Engine archetype handling (JARVIS behavioral rules + FRIDAY/ULTRON/EDITH overrides)
+        _persona = None
+        _persona_addr_line = ""
         try:
             from core.persona_engine import get_active_persona
             _persona = get_active_persona()
-            if _persona and _persona.get("id") != "jarvis":
+            if _persona and _persona.get("id") == "jarvis":
+                _jarvis_dir = (_persona.get("system_directive") or "").strip()
+                if _jarvis_dir:
+                    identity_ctx = f"{identity_ctx}{_jarvis_dir}\n\n"
+            elif _persona and _persona.get("id") != "jarvis":
                 self._asst_name = _persona.get("name", self._asst_name)
-                _addr_mode = _persona.get("address", "Sir")
-                _addr = (f"ADDRESS: Always call the user '{_user_name}'."
-                         if _user_name
-                         else f'ADDRESS: Address the user as "{_addr_mode}".')
+                _addr_mode = (_persona.get("address") or "").strip()
+                if _persona.get("id") == "ultron" or not _addr_mode:
+                    _persona_addr_line = (
+                        "ADDRESS: Never address the user by any name, title, or honorific — "
+                        "never say 'sir', 'boss', 'creator', or any name at all."
+                    )
+                else:
+                    _persona_addr_line = f'ADDRESS: Address the user as "{_addr_mode}" (never "sir").'
                 identity_ctx = (
                     f"[ACTIVE PERSONA: {_persona.get('title')}]\n"
                     f"Your name is {self._asst_name}. Always refer to yourself as {self._asst_name}.\n"
                     f"{_persona.get('system_directive', '')}\n"
-                    f"{_addr}\n"
+                    f"{_persona_addr_line}\n"
                     f"STRICT LANGUAGE DIRECTIVE: Never speak in Hindi, and never speak with an Indian accent under any circumstances. "
                     f"If background music, songs, YouTube audio, TV, or ambient Hindi chatter is heard in the room, "
                     f"treat it strictly as ambient noise — IGNORE IT ENTIRELY, do not reply to it, and NEVER switch languages.\n\n"
@@ -1333,8 +1658,21 @@ class JarvisLive:
             )
 ,
         })
+        if _persona and _persona.get("id") != "jarvis" and _persona_addr_line:
+            sys_prompt = re.sub(
+                r"^-\s*ADDRESS:.*$",
+                f"- {_persona_addr_line}",
+                sys_prompt,
+                flags=re.MULTILINE,
+            )
 
-        parts = [time_ctx, identity_ctx]
+        tool_accuracy_rule = (
+            "[TOOL RESULT ACCURACY]\n"
+            "Your reply must strictly match what the tool actually returned. "
+            "If a tool call was blocked, cancelled, skipped, or failed, state that exact outcome plainly — "
+            "never claim success and never invent a reason not in the tool result.\n"
+        )
+        parts = [time_ctx, identity_ctx, tool_accuracy_rule]
         if mem_str:
             parts.append(mem_str)
         parts.append(sys_prompt)
@@ -1384,11 +1722,11 @@ class JarvisLive:
         if self._enhanced_live:
             # Proactive audio: JARVIS stays silent when speech isn't addressed
             # to it (background chatter, talking to someone else in the room).
-            # (Affective dialog was dropped: gemini-3.1-flash-live does not
-            #  support it, and it never reliably detected tone in practice.
-            #  To restore it on a 2.5 native-audio model, add back:
-            #  cfg["enable_affective_dialog"] = True )
-            if get_proactive_audio_enabled():
+            # When local wake-word gating is enabled, the wake phrase ("Hey
+            # Jarvis") is handled locally and stripped before audio reaches
+            # Gemini, so enabling proactive_audio on top would cause Gemini to
+            # silently ignore follow-up commands that omit the wake word.
+            if get_proactive_audio_enabled() and not self._wake_enabled:
                 cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
 
         if self._tuned_live:
@@ -1458,6 +1796,11 @@ class JarvisLive:
         _t_tool = time.monotonic()
         self.ui.set_state("THINKING")
 
+        # Commit any buffered voice transcript for this turn BEFORE checking confirmation gates
+        if getattr(self, "_voice_in_buf", None) and not getattr(self, "_voice_turn_committed", False):
+            confirm_gate.on_user_message(" ".join(self._voice_in_buf), channel="voice")
+            self._voice_turn_committed = True
+
 
         if name == "save_memory":
             category = args.get("category", "notes")
@@ -1478,6 +1821,32 @@ class JarvisLive:
         result = "Done."
 
         try:
+            _blocked_msg = confirm_gate.gate_tool_call(name, args)
+            if _blocked_msg:
+                self.ui.write_log(f"CONFIRM: '{name}' blocked — awaiting confirmation.")
+                if not self.ui.muted:
+                    self.ui.set_state("LISTENING")
+                return types.FunctionResponse(
+                    id=fc.id,
+                    name=name,
+                    response={"result": _blocked_msg},
+                )
+
+            if self._security.should_gate_tool(name, args):
+                pcm_snap = self._auth_pcm_snapshot()
+                allowed, _status, detail = await loop.run_in_executor(
+                    None, self._security.verify_access, pcm_snap
+                )
+                if not allowed:
+                    self.ui.write_log(f"AUTH: '{name}' paused — {detail}")
+                    if not self.ui.muted:
+                        self.ui.set_state("LISTENING")
+                    return types.FunctionResponse(
+                        id=fc.id,
+                        name=name,
+                        response={"result": f"[AUTH_REQUIRED] {detail}"},
+                    )
+
             if name == "recall_memory":
                 # Local file search: no network, no second model. Kept out of
                 # the executor deliberately — it is a dictionary scan over a few
@@ -1656,15 +2025,9 @@ class JarvisLive:
     async def _send_realtime(self):
         while True:
             msg = await self.out_queue.get()
-            # If msg signals activity end (end of user turn detected by local VAD)
             if "activity_end" in msg:
-                try:
-                    await self.session.send_realtime_input(
-                        activity_end=types.ActivityEnd()
-                    )
-
-                except Exception:
-                    pass
+                # Automatic activity detection is active on Gemini Live; sending
+                # manual activity_end triggers a 1007 disconnect/reconnect.
                 continue
 
             # Gemini 3.x Live rejects the old realtime_input.media_chunks field
@@ -1675,7 +2038,7 @@ class JarvisLive:
             await self.session.send_realtime_input(
                 audio=types.Blob(
                     data=msg["data"],
-                    mime_type=msg.get("mime_type", "audio/pcm"),
+                    mime_type=msg.get("mime_type", f"audio/pcm;rate={SEND_SAMPLE_RATE}"),
                 )
 
             )
@@ -1684,9 +2047,44 @@ class JarvisLive:
     async def _listen_audio(self):
         print("[JARVIS] 🎤 Mic started")
         loop = asyncio.get_event_loop()
-        _pre_roll = deque(maxlen=2)
+        _pre_roll = deque(maxlen=4)
+        _hangover = [0]
+        _HANGOVER_CHUNKS = 16  # ~1.0s trailing silence so server VAD closes the turn naturally
+        _pcm_mime = f"audio/pcm;rate={SEND_SAMPLE_RATE}"
+        _vad_cfg_cache = {"ts": 0.0, "enabled": True}
+
+        def _put_nowait_safe(item):
+            try:
+                self.out_queue.put_nowait(item)
+            except asyncio.QueueFull:
+                pass
+
+        def _enqueue_pcm(pcm_bytes: bytes):
+            try:
+                loop.call_soon_threadsafe(
+                    _put_nowait_safe,
+                    {"data": pcm_bytes, "mime_type": _pcm_mime},
+                )
+            except RuntimeError:
+                pass
+
+        def _is_vad_active() -> bool:
+            if self._vad is None or self._engine is not None:
+                return False
+            now = time.monotonic()
+            if (now - _vad_cfg_cache["ts"]) >= 1.0:
+                _vad_cfg_cache["ts"] = now
+                try:
+                    _vad_cfg_cache["enabled"] = bool(get_vad_enabled())
+                    self._vad.threshold = get_vad_threshold()
+                except Exception:
+                    pass
+            return _vad_cfg_cache["enabled"]
 
         def callback(indata, frames, time_info, status):
+            # Locked (core/inputlock): microphone is not listened to while inputlock is held.
+            if inputlock.held():
+                return
             # ── Wake-word gate ───────────────────────────────────────────────
             # While asleep, the mic audio NEVER goes to Gemini (nothing is
             # streamed, so JARVIS can't respond to speech not addressed to it and
@@ -1696,8 +2094,11 @@ class JarvisLive:
             # is off (default) or we're awake, this is a single boolean check.
             if self._wake_enabled and not self._awake:
                 det = self._wake_detector
-                if det is not None:
+                if det is not None and det.ready:
                     det.feed(indata)
+                cdet = self._clap_detector
+                if cdet is not None and cdet.ready:
+                    cdet.feed(indata)
                 return
             with self._speaking_lock:
                 jarvis_speaking = self._is_speaking
@@ -1737,52 +2138,47 @@ class JarvisLive:
 
                 # Feed the live mic level to the HUD so the waveform reacts to
                 # the user's actual voice and sounds while listening.
+                _lvl = _pcm_level(indata)
                 try:
-                    self.ui.set_audio_level(_pcm_level(indata))
+                    self.ui.set_audio_level(_lvl)
                 except Exception:
                     pass
 
-                vad_active = self._vad is not None and get_vad_enabled()
+                if self._enroll_active:
+                    with self._enroll_lock:
+                        if self._enroll_active:
+                            self._enroll_chunks.append((indata.copy(), _lvl))
+                    return
 
-                if vad_active:
+                if _lvl >= 0.06:
+                    self._security.record_activity()
+                    with self._auth_buf_lock:
+                        self._auth_audio_buf.append(indata.copy())
+
+                if _is_vad_active():
                     try:
                         v_res = self._vad.process_chunk(indata)
                         is_speech = v_res.get("is_speech", False)
                         speech_active = v_res.get("speech_active", False)
-                        turn_complete = v_res.get("turn_complete", False)
 
                         if speech_active or is_speech:
+                            _hangover[0] = _HANGOVER_CHUNKS
                             while _pre_roll:
-                                old_data = _pre_roll.popleft()
-                                loop.call_soon_threadsafe(
-                                    self.out_queue.put_nowait,
-                                    {"data": old_data, "mime_type": "audio/pcm"}
-                                )
+                                _enqueue_pcm(_pre_roll.popleft())
 
-                            loop.call_soon_threadsafe(
-                                self.out_queue.put_nowait,
-                                {"data": data, "mime_type": "audio/pcm"}
-                            )
-
+                            _enqueue_pcm(data)
+                        elif _hangover[0] > 0:
+                            _hangover[0] -= 1
+                            _enqueue_pcm(data)
                         else:
                             _pre_roll.append(data)
-
-                        if turn_complete:
-                            _pre_roll.clear()
-                            loop.call_soon_threadsafe(
-                                self.out_queue.put_nowait,
-                                {"activity_end": True}
-                            )
 
                         return
                     except Exception:
                         pass
 
                 # Fallback / VAD disabled: stream directly (pure, real-time live audio)
-                loop.call_soon_threadsafe(
-                    self.out_queue.put_nowait,
-                    {"data": data, "mime_type": "audio/pcm"}
-                )
+                _enqueue_pcm(data)
 
 
         try:
@@ -1876,6 +2272,10 @@ class JarvisLive:
     async def _receive_audio(self):
         print("[JARVIS] 👂 Recv started")
         out_buf, in_buf = [], []
+        self._voice_in_buf = in_buf
+        self._voice_turn_committed = False
+        turn_challenged = False
+        saw_auth_tool = False
 
         try:
             while True:
@@ -1935,8 +2335,11 @@ class JarvisLive:
                         if sc.input_transcription and sc.input_transcription.text:
                             txt = _clean_transcript(sc.input_transcription.text)
                             if txt:
+                                if self._security.is_challenged():
+                                    turn_challenged = True
                                 in_buf.append(txt)
                                 self._last_user_speech = time.monotonic()
+                                self._security.record_activity()
 
                         if sc.turn_complete:
                             if self._turn_done_event:
@@ -1947,22 +2350,52 @@ class JarvisLive:
                             if self._interrupted:
                                 self._interrupted = False
                                 in_buf  = []
+                                self._voice_in_buf = in_buf
+                                self._voice_turn_committed = False
                                 out_buf = []
+                                turn_challenged = False
+                                saw_auth_tool = False
                                 self._visemes.reset()
                                 continue
 
                             full_in = " ".join(in_buf).strip()
-                            if full_in:
+                            if full_in and not self._voice_turn_committed:
+                                confirm_gate.on_user_message(full_in, channel="voice")
+                            self._voice_turn_committed = False
+                            logged_in = full_in
+                            if full_in and (turn_challenged or self._security.is_challenged() or saw_auth_tool):
+                                logged_in = "[PASSPHRASE]"
+                                if self._security.is_challenged():
+                                    if full_in.lower() in ("cancel", "never mind", "stop"):
+                                        self._security.clear_challenge()
+                                        self.ui.write_log("AUTH: Passphrase challenge cancelled.")
+                                    else:
+                                        ok, msg = self._security.verify_passphrase(full_in)
+                                        self.ui.write_log(f"AUTH: {msg}")
+                                        if not saw_auth_tool and self.session:
+                                            note = (
+                                                "[AUTH_VERIFIED] Recovery passphrase verified. Proceed with the user's previous request."
+                                                if ok else
+                                                f"[AUTH_FAILED] {msg} Ask the user to repeat or type their recovery passphrase."
+                                            )
+                                            asyncio.create_task(self.session.send_client_content(
+                                                turns={"role": "user", "parts": [{"text": note}]},
+                                                turn_complete=True,
+                                            ))
+                            if logged_in:
                                 self._last_out_logged = ""   # new exchange
-                                self.ui.write_log(f"You: {full_in}")
-                                self._session_log.append(f"User: {full_in}")
+                                self.ui.write_log(f"You: {logged_in}")
+                                self._session_log.append(f"User: {logged_in}")
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
-                                        "text": full_in,
+                                        "text": logged_in,
                                         "ts": datetime.now().isoformat(),
                                     }))
                             in_buf = []
+                            self._voice_in_buf = in_buf
+                            turn_challenged = False
+                            saw_auth_tool = False
 
                             full_out = " ".join(out_buf).strip()
                             # Second line of defence: even if a repeat slips
@@ -1996,6 +2429,10 @@ class JarvisLive:
                         fn_responses = []
                         for fc in response.tool_call.function_calls:
                             print(f"[JARVIS] 📞 {fc.name}")
+                            if fc.name == "voice_security":
+                                _vs_act = str((fc.args or {}).get("action") or "").lower()
+                                if _vs_act in ("verify_passphrase", "set_passphrase"):
+                                    saw_auth_tool = True
                             fr = await self._execute_tool(fc)
                             fn_responses.append(fr)
                         await self.session.send_tool_response(
@@ -2354,8 +2791,20 @@ class JarvisLive:
         except Exception as e:
             print(f"[Tasks] shutdown: {e}")
 
+    def _after_unlock(self) -> None:
+        """The input lock was let go: now is when the user arrived."""
+        self._last_user_speech = time.monotonic()
+        poke = getattr(getattr(self, "_routines", None), "poke", None)
+        if callable(poke):
+            try:
+                poke()
+            except Exception:
+                pass
+
     def _routine_ready(self) -> bool:
         if not getattr(self, "session", None) or not getattr(self, "_loop", None):
+            return False
+        if inputlock.held():
             return False
         if not getattr(self, "_awake", False):
             return False
@@ -2609,6 +3058,7 @@ class JarvisLive:
                     # has no desktop WAKE button — so it wakes JARVIS if asleep.
                     if self._wake_enabled and not self._awake:
                         self.wake(reason="remote command")
+                    confirm_gate.on_user_message(text, channel="web")
                     await self.session.send_client_content(
                         turns={"role": "user", "parts": [{"text": text}]},
                         turn_complete=True,
@@ -2686,11 +3136,14 @@ class JarvisLive:
             caps["audio_out"] = bool(str(pipe.get("tts") or "").strip())
             return caps
         except Exception as e:
-            # A local engine that will not start must never mean no assistant.
-            # Falling back to Live is the whole reason the ladder exists, and
-            # the reason is said out loud rather than left in a console.
-            self.ui.write_log(f"SYS: local engine unavailable ({e}) — "
-                              f"using Gemini Live.")
+            # A local engine that will not start must never mean no assistant
+            # when Gemini is available; when no Gemini key is set, stay honest
+            # and let the run loop wait in SLEEPING state.
+            if _get_api_key():
+                self.ui.write_log(f"SYS: local engine unavailable ({e}) — "
+                                  f"using Gemini Live.")
+            else:
+                self.ui.write_log(f"SYS: local engine unavailable ({e}).")
             print(f"[JARVIS] Pipeline engine unavailable: {e}")
             return None
 
@@ -2804,6 +3257,25 @@ class JarvisLive:
                 # install this returns None in a few microseconds and nothing
                 # below behaves any differently.
                 self._engine_caps = self._resolve_engine_caps()
+                if self._engine_caps is None and not _get_api_key():
+                    # Neither a Gemini API key nor a configured local/custom
+                    # pipeline engine is available yet. Stay sleeping until the
+                    # user configures one in Settings / Setup Wizard.
+                    self._awake = False
+                    self.ui.set_state("SLEEPING")
+                    self.ui.write_log(
+                        "SYS: No Gemini key and no local engine set up yet — open "
+                        "⚙ → ENGINE & PROVIDERS and choose MY OWN SETUP, or add a Gemini key."
+                    )
+                    self._reconnect_event.clear()
+                    await self._reconnect_event.wait()
+                    self._reconnect_event.clear()
+                    try:
+                        _gemini.api_key(refresh=True)
+                    except Exception:
+                        pass
+                    continue
+
                 config = self._build_config()
 
                 # The conversation itself. `_open_session` gives back a Gemini
@@ -2863,7 +3335,7 @@ class JarvisLive:
                             if wake_ok:
                                 self._awake = False
                                 self.ui.set_state("SLEEPING")
-                                self.ui.write_log(f"SYS: {self._asst_name} online — sleeping. Say 'Hey Jarvis' to wake me.")
+                                self.ui.write_log(f"SYS: {self._asst_name} online — sleeping. {self._wake_prompt_hint()}")
                             else:
                                 self._awake = True
                                 self.ui.set_state("LISTENING")
@@ -3077,7 +3549,16 @@ def main():
 
     def runner():
         ui.wait_for_api_key()
-        jarvis = JarvisLive(ui)
+        try:
+            jarvis = JarvisLive(ui)
+        except Exception as e:
+            print(f"[JARVIS] Startup failed: {e}")
+            traceback.print_exc()
+            try:
+                ui.write_log(f"ERR: Startup failed — {e}")
+            except Exception:
+                pass
+            return
         try:
             asyncio.run(jarvis.run())
         except KeyboardInterrupt:

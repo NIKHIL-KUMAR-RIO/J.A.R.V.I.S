@@ -79,9 +79,21 @@ def install_and_download(logger: Callable[[str], None] = print,
     download the wake model. Returns (ok, message). Never raises — every failure
     is reported through the returned message and the logger.
     """
+    import io
+
     _tell = notify or (lambda _msg: None)
+
+    class _SafeNull:
+        encoding = "utf-8"
+        def write(self, data): return len(data) if data else 0
+        def writelines(self, lines): pass
+        def flush(self): pass
+        def isatty(self): return False
+
     try:
         if not is_installed():
+            if getattr(sys, "frozen", False):
+                return False, "openwakeword is not bundled in this build."
             logger("Wake word: installing openwakeword (one-time)…")
             _tell("Wake word: installing openwakeword (one-time)…")
             r = subprocess.run(
@@ -91,17 +103,76 @@ def install_and_download(logger: Callable[[str], None] = print,
             if r.returncode != 0:
                 tail = (r.stderr or r.stdout or "").strip().splitlines()[-1:] or [""]
                 return False, f"pip install failed: {tail[0][:160]}"
+
         # Download the pretrained melspectrogram/embedding + wake models.
         logger("Wake word: downloading models…")
         _tell("Wake word: downloading models…")
+
+        orig_stdout, orig_stderr = sys.stdout, sys.stderr
+        if sys.stdout is None:
+            sys.stdout = _SafeNull()
+        if sys.stderr is None:
+            sys.stderr = _SafeNull()
+
         try:
             import openwakeword.utils as _u
+            orig_tqdm = getattr(_u, "tqdm", None)
+
+            def _ui_tqdm(*args, **kwargs):
+                desc = str(kwargs.get("desc") or "model").strip()
+                total = int(kwargs.get("total") or 0)
+                # Force tqdm to write to a valid in-memory stream so console-less
+                # builds (sys.stderr is None) never crash with NoneType.write.
+                kwargs["file"] = io.StringIO()
+                kwargs.setdefault("disable", False)
+                if desc:
+                    logger(f"Wake word: downloading {desc}…")
+
+                bar = orig_tqdm(*args, **kwargs) if orig_tqdm else None
+                if bar is None:
+                    class _DummyBar:
+                        def update(self, n=1): pass
+                        def close(self): pass
+                    return _DummyBar()
+
+                orig_update = bar.update
+                orig_close = bar.close
+                state = {"half": False, "n": 0}
+
+                def _update(n=1):
+                    state["n"] += n
+                    if total > 0 and not state["half"] and state["n"] >= total * 0.5:
+                        state["half"] = True
+                        pct = min(99, int(state["n"] * 100 / total))
+                        logger(f"Wake word: {desc} ({pct}%)…")
+                    return orig_update(n)
+
+                def _close():
+                    try:
+                        return orig_close()
+                    finally:
+                        if desc:
+                            logger(f"Wake word: downloaded {desc}.")
+
+                bar.update = _update
+                bar.close = _close
+                return bar
+
+            if orig_tqdm is not None:
+                _u.tqdm = _ui_tqdm
             try:
-                _u.download_models([WAKE_MODEL])
-            except TypeError:
-                _u.download_models()   # older signature downloads the default set
+                try:
+                    _u.download_models([WAKE_MODEL])
+                except TypeError:
+                    _u.download_models()   # older signature downloads the default set
+            finally:
+                if orig_tqdm is not None:
+                    _u.tqdm = orig_tqdm
         except Exception as e:
             return False, f"model download failed: {e}"
+        finally:
+            sys.stdout = orig_stdout
+            sys.stderr = orig_stderr
 
         if not is_ready():
             return False, "installed, but the wake model could not be loaded."

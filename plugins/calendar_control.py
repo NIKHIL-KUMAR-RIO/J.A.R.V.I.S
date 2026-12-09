@@ -56,15 +56,23 @@ def _default_token_path() -> Path:
 
 
 def _find_credentials_file(configured_path: str = "") -> Optional[Path]:
-    raw = (configured_path or "").strip().strip('"').strip("'")
-    if raw:
-        p = Path(raw).expanduser()
-        if not p.is_absolute():
-            p = _base_dir() / p
-        if p.is_file():
-            return p
+    from memory.config_manager import get_plugin_setting, load_api_keys
+    candidates_raw = [configured_path]
+    try:
+        candidates_raw.append(load_api_keys().get("google_oauth_credentials_path") or "")
+        candidates_raw.append(get_plugin_setting("gmail_control", "oauth_credentials_path", "") or "")
+    except Exception:
+        pass
+    for item in candidates_raw:
+        raw = str(item or "").strip().strip('"').strip("'")
+        if raw:
+            p = Path(raw).expanduser()
+            if not p.is_absolute():
+                p = _base_dir() / p
+            if p.is_file():
+                return p
     cfg = _config_dir()
-    for name in ("calendar_credentials.json", "gmail_credentials.json", "credentials.json"):
+    for name in ("calendar_credentials.json", "drive_credentials.json", "gmail_credentials.json", "credentials.json"):
         candidate = cfg / name
         if candidate.is_file():
             return candidate

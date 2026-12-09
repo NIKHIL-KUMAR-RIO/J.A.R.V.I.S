@@ -162,7 +162,11 @@ def _analyze(photo: np.ndarray, query: str, api_key: str) -> dict:
 def run(parameters: dict, player=None, session_memory=None) -> str:
     query = (parameters.get("query") or "").strip() or "How many calories is this food?"
 
-    api_key = _config().get("gemini_api_key")
+    try:
+        from core import secretstore
+        api_key = secretstore.reveal(str(_config().get("gemini_api_key") or ""), "gemini_api_key")
+    except Exception:
+        api_key = _config().get("gemini_api_key")
     if not api_key:
         return "I can't run the nutrition scan — no API key is configured."
 

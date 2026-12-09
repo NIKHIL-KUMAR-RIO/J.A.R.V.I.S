@@ -1,6 +1,7 @@
 """Test suite for Phase 4 Productivity Plugins."""
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -57,39 +58,55 @@ def test_pomodoro():
 def test_water_reminder():
     print("\nTesting water_reminder.py (Customized: 3000ml goal, 11:30 PM IST pacing)...")
     from plugins import water_reminder
+    import tempfile
     player = MockPlayer()
 
-    # Reset state file for clean test
-    if water_reminder.STATE_FILE.exists():
-        water_reminder.STATE_FILE.unlink()
+    # Use isolated temp file to not delete real user state
+    orig_file = water_reminder.STATE_FILE
+    temp_dir = tempfile.mkdtemp()
+    test_file = Path(temp_dir) / "test_water_state.json"
+    water_reminder.STATE_FILE = test_file
 
-    # 1. Startup check
-    water_reminder.on_startup(player=player)
-    assert len(player.spoken) > 0
-    print("  ✓ on_startup inquiry passed.")
+    try:
+        # 1. Startup check when unactivated -> must stay completely silent
+        water_reminder.on_startup(player=player)
+        assert len(player.spoken) == 0 and len(player.logs) == 0
+        print("  ✓ Fresh unactivated on_startup stays silent.")
 
-    # 2. Check status
-    res = water_reminder.run({"action": "status"}, player=player)
-    assert "3000" in res or "goal" in res.lower()
-    print("  ✓ Default 3000ml goal status passed.")
+        # 2. Check status (activates hydration tracker)
+        res = water_reminder.run({"action": "status"}, player=player)
+        assert "3000" in res or "goal" in res.lower()
+        print("  ✓ Default 3000ml goal status passed.")
 
-    # 3. Log drink (e.g. 500 ml)
-    res = water_reminder.run({"action": "drink", "amount_ml": 500}, player=player)
-    assert "Logged 500 ml" in res
-    assert "500 of 3000 ml" in res
-    assert "11:30 PM IST" in res
-    print("  ✓ Drink logging and remaining calculation passed.")
+        # 2b. Startup check once activated and asked_today=False -> prompts user
+        import json as _json
+        _st = _json.loads(test_file.read_text(encoding="utf-8"))
+        _st["asked_today"] = False
+        test_file.write_text(_json.dumps(_st), encoding="utf-8")
+        water_reminder.on_startup(player=player)
+        assert len(player.spoken) > 0
+        print("  ✓ Activated on_startup inquiry passed.")
 
-    # 4. Start paced reminders
-    res = water_reminder.run({"action": "start"}, player=player)
-    assert "Water reminders started" in res
-    assert "11:30 PM IST" in res
-    print("  ✓ Start dynamically paced reminder passed.")
+        # 3. Log drink (e.g. 500 ml)
+        res = water_reminder.run({"action": "drink", "amount_ml": 500}, player=player)
+        assert "Logged 500 ml" in res
+        assert "500 of 3000 ml" in res
+        assert "11:30 PM IST" in res
+        print("  ✓ Drink logging and remaining calculation passed.")
 
-    # 5. Stop reminders
-    res = water_reminder.run({"action": "stop"}, player=player)
-    assert "Water reminders paused" in res
-    print("  ✓ Stop reminders passed.")
+        # 4. Start paced reminders
+        res = water_reminder.run({"action": "start"}, player=player)
+        assert "Water reminders started" in res
+        assert "11:30 PM IST" in res
+        print("  ✓ Start dynamically paced reminder passed.")
+
+        # 5. Stop reminders
+        res = water_reminder.run({"action": "stop"}, player=player)
+        assert "Water reminders paused" in res
+        print("  ✓ Stop reminders passed.")
+    finally:
+        water_reminder.STATE_FILE = orig_file
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def test_shopping_list():

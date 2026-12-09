@@ -41,9 +41,13 @@ def _get_base_dir() -> Path:
     return Path(__file__).resolve().parent.parent
 
 def _get_api_key() -> str:
-    path = _get_base_dir() / "config" / "api_keys.json"
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)["gemini_api_key"]
+    try:
+        from core import secretstore
+        path = _get_base_dir() / "config" / "api_keys.json"
+        with open(path, "r", encoding="utf-8") as f:
+            return secretstore.reveal(str(json.load(f).get("gemini_api_key") or ""), "gemini_api_key")
+    except Exception:
+        return ""
 
 def _get_macos_wifi_interface() -> str:
     try:
@@ -1080,6 +1084,12 @@ def computer_settings(
         except Exception as e:
             return outcome.failed("computer_settings",
                                   f"the volume could not be set: {e}", wanted=action)
+
+    _WINDOW = {"minimize": "minimize", "maximize": "maximize",
+               "snap_left": "snap_left", "snap_right": "snap_right"}
+    if action in _WINDOW and _OS == "Windows":
+        from actions.window_control import window_control
+        return window_control({"action": _WINDOW[action], "app": params.get("app") or ""})
 
     if action in ("type_text", "write_on_screen", "type", "write"):
         text = str(value or params.get("text", "")).strip()

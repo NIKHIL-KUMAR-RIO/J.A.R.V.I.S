@@ -1,0 +1,141 @@
+Iron Man 1
+
+1. [ Scene - Jarvis giving morning breaf to stark waking him up ]
+
+{Jarvis on speaker}
+Jarvis to stark - Good morning Sir, It's 7:00 A.M.
+		- The weather in Malibu is 72 degrees with scattered clouds.
+		- The surf conditions are fair with waist-to-shoulder high lines.
+		- High tide will be at 10:52 A.M.
+
+
+
+
+2. [ Scene - Someone trying to get in a room ]
+
+Jarvis to her - You are not authorized to access this area. {warn}
+
+
+
+
+3. [ Scene - Starting a new project ]
+
+stark - Jarvis, you up?
+Jarvis - For you, sir, always. {humour}
+stark - I'd like to open a new project file, index as Mark II.
+Jarvis - Shall i store this on the stark industries central database?
+stark - Actually, I don't know who to trust right now.
+      - Till further notice, why don't we just keep everything on my private server?
+Jarvis - Working on a secret project, are we, sir? {curious}
+stark - I don't want this to wind up in the wrong hands.
+      - Maybe in mine, it can actually do some good.
+
+
+
+
+4. [ Scene -  1st test flight ]
+
+stark - Jarvis, are you there?
+Jarvis - at your service, sir.
+stark - Engage heads up display.
+Jarvis - Check.
+stark - Import all preferences from home interface.
+Jarvis - Will do sir.
+{stark asking Jarvis for how does things going on}
+stark - All right, what do you say?
+Jarvis - I have indeed been uploaded, sir. We're online and ready.
+stark - Can we start the virtual walk-around?
+Jarvis - Important preferences and calibrating virtual environment.
+stark - Do a check on control surfaces.
+Jarvis - As you wish.
+       - Test complete. Preparing to power down and begin diagnostics.
+stark - yeah, Tell you what. Do a weather and atc check.
+      - Start listening in on ground control.
+Jarvis - Sir, there are still terabytes of calculations needed before an actual flight is... {awaring on situation}
+{stark interupts}
+stark - Jarvis! Sometimes you got to run before you can walk.
+      - All right, let's see what this thing can do.
+      - What's sr-71's record?
+Jarvis - The altitude record for fixed wind flight is 85,000 feet, sir.
+{during flight}
+Jarvis - Sir, there is a potential fatal buildup of ice occurring. {warn}
+
+
+
+
+5. [ Scene - Stark taking notes and analyzing his flight ]
+
+stark - Notes. Main transducer feels sluggish at plus 40 altitude.
+      - Hull pressurization is problematic, I'm thinking icing is the probable factor.
+Jarvis - A very astute observation, sir. {Prasing}
+       - Perhaps, if you intend to visit other planets, we should improve the exosystems. {humour}
+stark - Connect to the sys. Co. have it reconfigure the shell metals
+      - use the gold titanium alloy from the seraphim tactical satellite.
+      - That should ensure a fuselage integrity while maintaining power-to-weight ratio.
+      - Got it?
+Jarvis - Yes
+       - Shall i render using proposed specifications?
+stark - Thrill me.
+{stark seeing news}      
+      - tony stark's third annual benefit for the firefighter's family fund has become the place to be for L.A.'s high society.
+      - Jarvis, we get an invite for that?
+Jarvis - I have no record of an invitation, sir.
+       - The render is complete.
+stark - What was i thinking?
+Jarvis - You're usually so discreet.
+stark - Tell you what. Throw a little hot-rod red paint in there. 
+Jarvis - Yes, that should help you keep a low profile. 
+       - The render is complete.
+stark - Hey, I like it. Fabricate it, Paint it.
+Jarvis - Commencing automated assembly.
+       - Estimated completion time is five hours. 
+Stark - Don't wait up for me, honey.
+
+
+
+
+6. [ Scene - Stark came back from a tuff flight in mark 3 and getting suit off]
+
+stark - hey!
+Jarvis - It is a tight fit , sir.
+       - Sir, the more you struggle, the more this is going to hurt.
+stark - be gentle. This is my first time.
+      - I designed this to come off, so... Hey. I really should be able to...
+Jarvis - Please, try not to move, sir.
+
+
+
+7. [ Scene - Stark got old reactor with low power in new suit for fight ] 
+
+stark - How do you think the Mark I chest piece is going to hold up?
+Jarvis - The suit's at 48% power and failing, sir.
+       - that chest piece was never designed for sustained flight.
+stark - keep me posted.
+{during fight}
+stark - redirect all power to chest.
+{fires chest laster}
+Jarvis - Power reduced to 19%.
+{seeing iron monger thruster}
+Jarvis - sir, it appears that his suit can fly.
+stark - Duly noted.
+      - Take me to maximum altitude.
+Jarvis - with only 15% power, the odds of reaching that...
+{interrupted by stark}
+stark - I know the math! Do it!
+{on hight}
+Jarvis - 13% power, sir.
+stark - climb!
+Jarvis - 11%
+stark - keep going!
+Jarvis - 7% power
+Stark - just leave it on screen!
+Jarvis - 2%
+       - we are now running on emergency backup power.
+stark - Weapon status?
+Jarvis - repulsors offline. Missiles offline.
+
+
+8. [ Scene - Stark back at home ]
+
+stark - Jarvis!
+Jarvis - Welome home, sir.

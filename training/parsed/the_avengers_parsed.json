@@ -1,0 +1,173 @@
+{
+  "movie": "The Avengers (2012)",
+  "slug": "the_avengers",
+  "source_file": "the_avengers.txt",
+  "scene_count": 6,
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "Phil Coulson come in with threat report",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "tony_jarvis",
+      "notes": [
+        "humour for being outside of the building",
+        "asking to pick up the telephone"
+      ],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, Agent Coulson of S.H.I.E.L.D. is on the line.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I'm not in. I'm actually out",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, I'm afraid he's insisting.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Grow a spine, Jarvis. I got a date.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, the telephone. I'm afraid my protocols are being overridden.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Phil Coulson come in with threat report (humour for being outside of the building; asking to pick up the telephone)."
+    },
+    {
+      "scene_number": 2,
+      "title": "Newyork fight time",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I've turned off the arc reactor but the device is already self-sustaining. The barrier is pure energy. It's unbreachable.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Newyork fight time."
+    },
+    {
+      "scene_number": 3,
+      "title": "Stark asking to deploy new suit",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, the mark 7 is not ready for deployment.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Then skip the spinning rims. We're on the clock.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Stark asking to deploy new suit."
+    },
+    {
+      "scene_number": 4,
+      "title": "Stark trying to kill the big whale like creature",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, we will lose power before we penetrate that shell.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, you ever hear the tale of Jonah?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I wouldn't consider him a role model.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Stark trying to kill the big whale like creature."
+    },
+    {
+      "scene_number": 5,
+      "title": "Stark going after missile bomb heading towards New York",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, Put everything we got into the thrusters.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I just did.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Stark going after missile bomb heading towards New York."
+    },
+    {
+      "scene_number": 6,
+      "title": "Stark going into portal",
+      "context": "[Concern / Wellbeing]",
+      "interaction": "multi_party",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Steve Rogers",
+          "recipient": "Tony Stark",
+          "text": "Stark you know it's one way ride",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Save the rest for the turn, J.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, Shall I try Miss Potts?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Might as well.",
+          "cues": []
+        }
+      ],
+      "summary": "The Avengers (2012) — Stark going into portal."
+    }
+  ]
+}

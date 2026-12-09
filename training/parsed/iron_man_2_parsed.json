@@ -1,0 +1,268 @@
+{
+  "movie": "Iron Man 2 (2010)",
+  "slug": "iron_man_2",
+  "source_file": "iron_man_2.txt",
+  "scene_count": 6,
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "Chat about Stark condition",
+      "context": "[Concern / Wellbeing]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Wake up. Daddy's home.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Welcome home, sir. Congratulations on the opening ceremonies. they were such a success, as was your senate hearing. and may I say how refreshing it is to finally see you in a video with your clothing on, sir.",
+          "cues": [
+            "humour about clothing on as he sleeps with girls too much"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How many ounces a day of this gobbledegook am I supposed to drink?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "We are up to 80 ounces a day to counteract the symptoms, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Check palladium levels.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Blood toxicity, 24%. It appears that the continuous use of the iron man suit is accelerating your condition.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Another core has been depleted",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "God, they're running out quick.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "I have simulations on every known element, and none can serve as a viable replacement for palladium core. You are running out of both time and options. Unfortunately, the device that's keeping you alive is also killing you. Miss Potts is approaching. I recommend that you inform her...",
+          "cues": [
+            "concern"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Mute",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — Chat about Stark condition."
+    },
+    {
+      "scene_number": 2,
+      "title": "Stark asked about a person",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Stage Direction",
+          "recipient": "",
+          "text": "Stark ran a query for finding thee person",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Query complete, sir. Anton vanko was a soviet physicist",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — Stark asked about a person."
+    },
+    {
+      "scene_number": 3,
+      "title": "Discovery of new element",
+      "context": "[Garage Banter]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, could you kindly vac-u-form a digital wire frame? I need to manipulate projection.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "1974 stark expo model scan complete, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How many buildings are there?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Am I to include the Belgian waffle stands?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "That was rhetorical. just show me. What does that look like to you, Jarvis? not unlike an atom.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "What is it you're trying to achieve, sir?",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I'm discovering... correction. I'm rediscovering a new element, I believe.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — Discovery of new element."
+    },
+    {
+      "scene_number": 4,
+      "title": "Made a new element",
+      "context": "[System Diagnostics]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "The proposed element should serve as a viable replacement for palladium. Unfortunately, it is impossible to synthesise.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Congratulations, sir. you have created a new element.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir, the reactor has accepted the modified core. I will begin running diagnostics.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — Made a new element."
+    },
+    {
+      "scene_number": 5,
+      "title": "A call to back on field",
+      "context": "[Social / Gatekeeping]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Incoming call with a blocked number, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "My phone privilege is reinstalled. lovely.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Sir...",
+          "cues": [
+            "was trying to say for tests"
+          ]
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "You want to run some tests, run them. And assemble the suit while you're at it. put it now.",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "We are unclear as to the effects...",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "I don't want to hear it, Jarvis.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — A call to back on field."
+    },
+    {
+      "scene_number": 6,
+      "title": "Battlefield",
+      "context": "[Combat / High Load]",
+      "interaction": "tony_jarvis",
+      "notes": [],
+      "dialogue": [
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "Jarvis, break in. I need to own him.",
+          "cues": [
+            "break into the system of war machine"
+          ]
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Yes, sir.",
+          "cues": []
+        },
+        {
+          "speaker": "Tony Stark",
+          "recipient": "J.A.R.V.I.S.",
+          "text": "How are we doing, Jarvis?",
+          "cues": []
+        },
+        {
+          "speaker": "J.A.R.V.I.S.",
+          "recipient": "Tony Stark",
+          "text": "Remote reboot unsuccessful.",
+          "cues": []
+        }
+      ],
+      "summary": "Iron Man 2 (2010) — Battlefield."
+    }
+  ]
+}

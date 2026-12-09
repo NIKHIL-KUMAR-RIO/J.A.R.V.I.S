@@ -307,6 +307,16 @@ def learn_labels_from_controls(observed_names: list[str]) -> dict[str, list[str]
     return cache
 
 
+def _is_message_placeholder(text: str) -> bool:
+    low = (text or "").strip().lower()
+    if not low:
+        return False
+    return (
+        _label_matches(low, "message_box")
+        or low.startswith(("message ", "type to ", "write to "))
+    )
+
+
 def _label_matches(name: str, role: str) -> bool:
     low = (name or "").strip().lower()
     if not low:
@@ -664,7 +674,7 @@ class DesktopWhatsAppTransport(WhatsAppTransport):
             wr = win.rectangle()
             w_h = max(1, wr.bottom - wr.top)
             w_w = max(1, wr.right - wr.left)
-            min_top = wr.top + int(w_h * 0.58)
+            min_top = wr.top + int(w_h * 0.50)
             min_left = wr.left + int(w_w * 0.20)
             search_cutoff_top = wr.top + int(w_h * 0.35)
         except Exception:
@@ -672,49 +682,70 @@ class DesktopWhatsAppTransport(WhatsAppTransport):
             min_left = 0
             search_cutoff_top = 0
 
-        candidates: list[tuple[int, Any]] = []
-        try:
-            ctrls = win.descendants()
-        except Exception:
-            ctrls = []
-        for ctrl in ctrls:
+        # Gather filtered control types instead of unfiltered win.descendants(),
+        # because WebView2 DOM updates can throw COMError mid-walk and wipe results.
+        def _scan(types: tuple[str, ...]) -> list[tuple[int, Any]]:
+            found: list[tuple[int, Any]] = []
+            seen_ids: set[tuple[int, ...]] = set()
+            roots = [win]
             try:
-                ctype = str(getattr(getattr(ctrl, "element_info", None), "control_type", "") or "")
-                name = (ctrl.window_text() or "").strip()
-                low = name.lower()
-                auto_id = (getattr(getattr(ctrl, "element_info", None), "automation_id", "") or "").lower()
-                is_text_input = ctype in ("Edit", "Document") or not ctype
-                is_named_input = (
-                    _label_matches(name, "message_box")
-                    or low.startswith("message ")
-                    or any(tok in auto_id for tok in ("inputbar", "chatinput", "messageinput", "composer"))
-                )
-                if not is_text_input and not is_named_input:
-                    continue
-                rect = ctrl.rectangle()
-                width = rect.right - rect.left
-                height = rect.bottom - rect.top
+                for rw in self._find_windows():
+                    if rw is not win and rw not in roots:
+                        roots.append(rw)
             except Exception:
-                continue
+                pass
+            for root in roots:
+                for ctype in types:
+                    try:
+                        ctrls = root.descendants(control_type=ctype)
+                    except Exception:
+                        continue
+                    for ctrl in ctrls:
+                        try:
+                            ei = getattr(ctrl, "element_info", None)
+                            rid = tuple(getattr(ei, "runtime_id", ()) or ())
+                            if rid and rid in seen_ids:
+                                continue
+                            if rid:
+                                seen_ids.add(rid)
+                            name = (ctrl.window_text() or "").strip()
+                            low = name.lower()
+                            auto_id = (getattr(ei, "automation_id", "") or "").lower()
+                            is_text_input = ctype in ("Edit", "Document")
+                            is_named_input = (
+                                _is_message_placeholder(name)
+                                or any(tok in auto_id for tok in ("inputbar", "chatinput", "messageinput", "composer"))
+                            )
+                            if not is_text_input and not is_named_input:
+                                continue
+                            rect = ctrl.rectangle()
+                            width = rect.right - rect.left
+                            height = rect.bottom - rect.top
+                        except Exception:
+                            continue
 
-            # Never mistake the top search bar for the chat composer
-            if search_cutoff_top and rect.bottom <= search_cutoff_top:
-                continue
-            if width < 80 or height < 14:
-                continue
+                        # Never mistake the top search bar for the chat composer
+                        if search_cutoff_top and rect.bottom <= search_cutoff_top:
+                            continue
+                        if width < 80 or height < 14:
+                            continue
 
-            score = 0
-            if _label_matches(name, "message_box") or low.startswith("message "):
-                score += 100
-            if any(tok in auto_id for tok in ("inputbar", "chatinput", "messageinput", "composer")):
-                score += 90
-            elif "textbox" in auto_id and rect.top >= min_top:
-                score += 60
-            if is_text_input and rect.top >= min_top and rect.left >= min_left:
-                score += 50 + min(30, rect.bottom // 50)
-            if score > 0:
-                candidates.append((score, ctrl))
+                        score = 0
+                        if _is_message_placeholder(name):
+                            score += 100
+                        if any(tok in auto_id for tok in ("inputbar", "chatinput", "messageinput", "composer")):
+                            score += 90
+                        elif "textbox" in auto_id and rect.top >= min_top:
+                            score += 60
+                        if is_text_input and rect.top >= min_top and rect.left >= min_left:
+                            score += 50 + min(30, rect.bottom // 50)
+                        if score > 0:
+                            found.append((score, ctrl))
+            return found
 
+        candidates = _scan(("Edit", "Document"))
+        if not candidates:
+            candidates = _scan(("Group", "Custom"))
         if not candidates:
             return None
         candidates.sort(key=lambda pair: pair[0], reverse=True)
@@ -779,7 +810,7 @@ class DesktopWhatsAppTransport(WhatsAppTransport):
             while time.monotonic() < deadline:
                 remaining = self._composer_text(msg_box).strip()
                 # Ignore placeholder text if UIA exposes placeholder as value
-                if not remaining or _label_matches(remaining, "message_box"):
+                if not remaining or _is_message_placeholder(remaining):
                     return True, ""
                 time.sleep(0.15)
 

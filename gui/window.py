@@ -37,6 +37,7 @@ from gui.theme import (
     API_FILE,
     APP_PROTOCOL,
     APP_VERSION,
+    BASE_DIR,
     C,
     CONFIG_DIR,
     DEFAULT_UI_COLOR,
@@ -89,9 +90,12 @@ from gui.providers_panel import (
 from PyQt6.QtWidgets import QGridLayout
 
 from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
-from gui.widgets import (ArcLogo, CommandFrame, DataRow, HeaderBar, HoloPanel, IconButton,
-                         PanelText, RingGauge, RoutineRow, Sparkline, StateChip, StatusStrip,
-                         TaskRow)
+from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
+from gui.overlays import _framed as _hud_framed
+_hud_framed(AppearanceOverlay)
+from gui.widgets import (AppTiles, ArcLogo, CommandFrame, DataRow, HeaderBar,
+                         HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
+                         StateChip, StatusStrip, TaskRow)
 
 
 class MainWindow(QMainWindow):
@@ -103,6 +107,7 @@ class MainWindow(QMainWindow):
     _camera_sig     = pyqtSignal(bytes)      # show camera frame preview (small overlay)
     _cam_stream_sig = pyqtSignal(bool)       # True=start live stream, False=stop
     _cam_frame_sig  = pyqtSignal(bytes)      # live camera frame → HUD area
+    _apps_sig       = pyqtSignal(list)       # Deck: the open apps, looked up off the UI thread
     _video_open_sig  = pyqtSignal(str, str, bool, str)  # video, title, muted, audio
     _image_open_sig  = pyqtSignal(str, str)   # still picture on the HUD: path, title
     _wake_btns_sig   = pyqtSignal()          # wake state resolved off-thread
@@ -153,6 +158,7 @@ class MainWindow(QMainWindow):
         )
 
         self.on_text_command   = None
+        self.should_redact_input = None  # callable: (txt: str) -> bool — hide passphrase in log
         self.on_remote_clicked = None   # callable: () -> (url, key) | None
         self.on_interrupt      = None   # callable: () -> None — stop JARVIS mid-speech
         self.on_voice_change   = None   # callable: () -> None — rebuild session with new voice
@@ -162,6 +168,7 @@ class MainWindow(QMainWindow):
         self.get_plugin_settings = None # callable: () -> list[dict] settings schemas, set by JarvisLive
         self.on_wake_toggle    = None   # callable: (enable: bool) -> str, set by JarvisLive
         self.on_wake_manual    = None   # callable: () -> None — manual sleep/wake
+        self.on_clap_toggle    = None   # callable: (enable: bool) -> bool, set by JarvisLive
         self.on_push_to_talk   = None   # callable: (enable: bool) -> str scope
         self.ptt_hold          = None   # callable: (held: bool) -> None — windowed chord
         self.wake_get_state    = None   # callable: () -> dict {enabled, awake, ready}
@@ -170,7 +177,7 @@ class MainWindow(QMainWindow):
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
 
-        central = QWidget()
+        central = HudRoot()
         central.setStyleSheet(f"background: {C.BG};")
         self.setCentralWidget(central)
 
@@ -188,6 +195,7 @@ class MainWindow(QMainWindow):
 
         # Center column: HUD + resizable content panel via QSplitter
         self.hud = HudCanvas(face_path, _display)
+        LOOK.set_deck_mode(self.hud.hud_style == "deck")
         self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._content_panel = self._build_content_panel()
         self._quiz_panel = self._build_quiz_panel()
@@ -374,6 +382,8 @@ class MainWindow(QMainWindow):
         self._center_split.setStretchFactor(0, 3)
         self._center_split.setStretchFactor(1, 1)
         self._center_split.setCollapsible(0, False)
+        self._center_split.splitterMoved.connect(lambda *_a: self._update_connectors())
+        self._hud_cam_stack.currentChanged.connect(lambda *_a: self._update_connectors())
         body.addWidget(self._center_split, stretch=5)
 
         self._right_panel = self._build_right_panel()
@@ -385,6 +395,7 @@ class MainWindow(QMainWindow):
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
         self._ctrl_drawer = self._build_controls_drawer()
+        self._sync_hud_chrome()
         self._warm_wake_state()
         self._update_autostart_btn(self._check_autostart())
         from memory.config_manager import get_brief_enabled as _gbe
@@ -402,6 +413,15 @@ class MainWindow(QMainWindow):
         self._metric_tmr.timeout.connect(self._update_metrics)
         self._metric_tmr.start(2000)
         self._update_metrics()
+
+        # Open apps polling (Windows Deck WINDOWS tile panel)
+        self._apps_sig.connect(self._show_apps)
+        self._apps_busy = False
+        self._apps_tmr = QTimer(self)
+        self._apps_tmr.timeout.connect(self._poll_apps)
+        if _OS == "Windows":
+            self._apps_tmr.start(3000)
+            QTimer.singleShot(1500, self._poll_apps)
 
         self._log_sig.connect(self._log.append_log)
         self._state_sig.connect(self._apply_state)
@@ -435,10 +455,17 @@ class MainWindow(QMainWindow):
         self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
 
+        # What covers the window while a plugin holds the input lock (core/inputlock)
+        from gui.lock_screen import LockScreen
+        self._lock_screen = LockScreen(self.centralWidget())
+
         self._overlay: SetupOverlay | None = None
         self._ready = self._check_config()
         if not self._ready:
             self._show_setup()
+        elif not bool(_cfg.get("onboarding_completed", True)):
+            self._ready = False
+            QTimer.singleShot(400, self._open_onboarding_wizard)
 
         sc_mute = QShortcut(QKeySequence("F4"), self)
         sc_mute.activated.connect(self._toggle_mute)
@@ -446,6 +473,15 @@ class MainWindow(QMainWindow):
         sc_full.activated.connect(self._toggle_fullscreen)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
         sc_intr.activated.connect(self._do_interrupt)
+        sc_hud = QShortcut(QKeySequence("Ctrl+Shift+H"), self)
+        sc_hud.activated.connect(self._toggle_hud_style)
+
+        # Mark 58: Living HUD start-up build and panel-to-core connector lines
+        self._appearance_overlay = None
+        LOOK.on_change(lambda _k: self._on_look_changed(_k))
+        QTimer.singleShot(0, self._update_connectors)
+        if LOOK.is_deck:
+            QTimer.singleShot(250, self._start_boot)
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -1152,27 +1188,9 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._fit_side_columns()
         cw = self.centralWidget()
-        if self._overlay and self._overlay.isVisible():
-            ow, oh = 460, 390
-            self._overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
-        if self._remote_overlay and self._remote_overlay.isVisible():
-            ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
-            self._remote_overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
-        if self._customize_overlay and self._customize_overlay.isVisible():
-            ow, oh = CustomizeOverlay._OW, CustomizeOverlay._OH
-            self._customize_overlay.setGeometry(
-                (cw.width()  - ow) // 2,
-                (cw.height() - oh) // 2,
-                ow, oh,
-            )
+        for ov in self._popups():
+            if ov.isVisible():
+                self._fit_popup(ov)
         # Camera preview — bottom-right corner of the center/HUD area
         pw = _CameraPreview._W
         ph = self._cam_preview.height() or _CameraPreview._H
@@ -1190,6 +1208,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_ctrl_drawer') and self._ctrl_drawer.isVisible():
             self._position_ctrl_drawer()
         self._fit_video()
+        QTimer.singleShot(0, self._update_connectors)
 
     def _update_metrics(self):
         snap = _metrics.snapshot()
@@ -1209,6 +1228,16 @@ class MainWindow(QMainWindow):
             self._g_tmp.set_value(min(100.0, tmp), f"{tmp:.0f}°")
         else:
             self._g_tmp.set_value(0, "N/A")
+        if hasattr(self, "_row_temp"):
+            self._row_temp.set_value(f"{tmp:.0f} °C" if tmp >= 0 else "N/A")
+
+        if hasattr(self, "_g_disk"):
+            try:
+                root = os.environ.get("SystemDrive", "C:") + "\\" if _OS == "Windows" else "/"
+                du = psutil.disk_usage(root)
+                self._g_disk.set_value(du.percent, f"{du.percent:.0f}%")
+            except Exception:
+                self._g_disk.set_value(0, "N/A")
 
         # NET in MB/s: the graph scales itself, the panel header carries the figure
         net = snap["net"]
@@ -1216,6 +1245,10 @@ class MainWindow(QMainWindow):
         rate = f"{net * 1024:.0f} KB/s" if net < 1.0 else f"{net:.1f} MB/s"
         self._net_panel.set_code(rate)
         self._row_net.set_value(rate)
+        try:
+            self.hud.set_readouts(cpu, mem, rate)
+        except Exception:
+            pass
 
         try:
             elapsed = time.time() - psutil.boot_time()
@@ -1229,6 +1262,7 @@ class MainWindow(QMainWindow):
             self._row_proc.set_value(str(len(psutil.pids())))
         except Exception:
             self._row_proc.set_value("--")
+        self._update_connectors()
 
     def _build_header(self) -> QWidget:
         w = HeaderBar()
@@ -1258,21 +1292,22 @@ class MainWindow(QMainWindow):
         # ones you set once behind the gear, the everyday switches behind the
         # sliders. Separating them is what keeps each list short enough to
         # read at a glance.
-        self._drawer_btn = IconButton("gear", 32)
-        self._drawer_btn.setCheckable(True)
-        self._drawer_btn.setToolTip("Setup — things you set once")
-        self._drawer_btn.clicked.connect(self._toggle_drawer)
-        lay.addWidget(self._drawer_btn)
-        self._ctrl_btn = IconButton("sliders", 32)
-        self._ctrl_btn.setCheckable(True)
-        self._ctrl_btn.setToolTip("Controls — the everyday switches")
-        self._ctrl_btn.clicked.connect(self._toggle_controls)
-        lay.addWidget(self._ctrl_btn)
-        lay.addStretch()
+        self._hdr_drawer_btn = IconButton("gear", 32)
+        self._hdr_drawer_btn.setCheckable(True)
+        self._hdr_drawer_btn.setToolTip("Setup — things you set once")
+        self._hdr_drawer_btn.clicked.connect(self._toggle_drawer)
+        lay.addWidget(self._hdr_drawer_btn)
+        self._drawer_btn = self._hdr_drawer_btn
+        self._hdr_ctrl_btn = IconButton("sliders", 32)
+        self._hdr_ctrl_btn.setCheckable(True)
+        self._hdr_ctrl_btn.setToolTip("Controls — the everyday switches")
+        self._hdr_ctrl_btn.clicked.connect(self._toggle_controls)
+        lay.addWidget(self._hdr_ctrl_btn)
+        self._ctrl_btn = self._hdr_ctrl_btn
+        lay.addStretch(1)
 
         self._state_chip = StateChip()
-        lay.addWidget(self._state_chip)
-        lay.addStretch()
+        w.set_center_widget(self._state_chip)
 
         clock_col = QVBoxLayout()
         clock_col.setSpacing(0)
@@ -1288,10 +1323,11 @@ class MainWindow(QMainWindow):
         clock_col.addWidget(self._date_lbl)
         lay.addLayout(clock_col)
         lay.addSpacing(4)
-        self._fs_btn = IconButton("expand", 32)
-        self._fs_btn.setToolTip("Fullscreen  [F11]")
-        self._fs_btn.clicked.connect(self._toggle_fullscreen)
-        lay.addWidget(self._fs_btn)
+        self._hdr_fs_btn = IconButton("expand", 32)
+        self._hdr_fs_btn.setToolTip("Fullscreen  [F11]")
+        self._hdr_fs_btn.clicked.connect(self._toggle_fullscreen)
+        lay.addWidget(self._hdr_fs_btn)
+        self._fs_btn = self._hdr_fs_btn
         return w
 
     def _tick_clock(self):
@@ -1307,15 +1343,38 @@ class MainWindow(QMainWindow):
         """Side columns grow with the window, within limits, so the centre keeps
         the space a larger window was opened for."""
         W = self.width()
-        if hasattr(self, "_left_panel"):
-            self._left_panel.setFixedWidth(max(190, min(250, int(W * 0.19))))
-        if hasattr(self, "_right_panel"):
-            self._right_panel.setFixedWidth(max(290, min(400, int(W * 0.27))))
-        # The network graph is the first thing to give up its space: below this
-        # height the gauges and the task list need it more, and the rate itself
-        # is still in STATUS.
+        deck = LOOK.is_deck
+        if deck:
+            # Keep left and right columns symmetric in Mark 58 Deck mode so the
+            # central Arc Core aligns cleanly under the centred header notch.
+            side_w = max(220, min(330, int(W * 0.22)))
+            if hasattr(self, "_left_panel"):
+                self._left_panel.setFixedWidth(side_w)
+            if hasattr(self, "_right_panel"):
+                self._right_panel.setFixedWidth(side_w)
+        else:
+            if hasattr(self, "_left_panel"):
+                self._left_panel.setFixedWidth(max(190, min(250, int(W * 0.19))))
+            if hasattr(self, "_right_panel"):
+                self._right_panel.setFixedWidth(max(290, min(400, int(W * 0.27))))
         if hasattr(self, "_net_panel"):
-            self._net_panel.setVisible(self.height() >= 820)
+            self._net_panel.setVisible(
+                self.height() >= 820 and (not deck or LOOK.module_on("network")))
+        if hasattr(self, "_status_panel"):
+            self._status_panel.setVisible(
+                (not deck) or (self.height() >= 900 and LOOK.module_on("status")))
+        if hasattr(self, "_sys_panel"):
+            self._sys_panel.setVisible((not deck) or LOOK.module_on("systems"))
+        if hasattr(self, "_apps_panel"):
+            self._apps_panel.setVisible(
+                _OS == "Windows" and deck and LOOK.module_on("windows"))
+        if hasattr(self, "_tasks_panel"):
+            self._tasks_panel.setVisible((not deck) or LOOK.module_on("tasks"))
+        if hasattr(self, "_left_panel"):
+            self._left_panel.setVisible(
+                (not deck) or any(LOOK.module_on(k)
+                                  for k in ("systems", "windows", "network", "status", "tasks")))
+        QTimer.singleShot(0, self._update_connectors)
 
     def _refresh_identity_rows(self) -> None:
         """Engine and voice, read from config — on start and whenever they change."""
@@ -1333,14 +1392,16 @@ class MainWindow(QMainWindow):
         self._refresh_status_strip()
 
     def _refresh_status_strip(self) -> None:
-        if not hasattr(self, "_status_strip"):
-            return
         mic = ("MIC · MUTED", "MUTED_C") if self._muted else ("MIC · LIVE", "GREEN")
-        self._status_strip.set_items([
+        items = [
             (f"ENGINE · {getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
             mic,
             (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
-        ])
+        ]
+        if hasattr(self, "_classic_strip"):
+            self._classic_strip.set_items(items)
+        if hasattr(self, "_dock"):
+            self._dock.set_items(items)
 
     def _build_left_panel(self) -> QWidget:
         w = QWidget()
@@ -1351,6 +1412,8 @@ class MainWindow(QMainWindow):
         lay.setSpacing(10)
 
         sysp = HoloPanel("SYSTEMS", "LIVE")
+        self._sys_panel = sysp
+        sysp.set_side("left", 1)
         grid_w = QWidget()
         grid_w.setStyleSheet("background: transparent;")
         grid = QGridLayout(grid_w)
@@ -1360,25 +1423,49 @@ class MainWindow(QMainWindow):
         self._g_mem = RingGauge("MEMORY")
         self._g_gpu = RingGauge("GPU")
         self._g_tmp = RingGauge("TEMP")
-        for i, g in enumerate((self._g_cpu, self._g_mem, self._g_gpu, self._g_tmp)):
-            grid.addWidget(g, i // 2, i % 2)
+        self._g_disk = RingGauge("DISK")
+        grid.addWidget(self._g_cpu, 0, 0)
+        grid.addWidget(self._g_mem, 0, 1)
+        grid.addWidget(self._g_gpu, 1, 0)
+        slot4 = QWidget()
+        slot4.setStyleSheet("background: transparent;")
+        slot4_lay = QHBoxLayout(slot4)
+        slot4_lay.setContentsMargins(0, 0, 0, 0)
+        slot4_lay.setSpacing(0)
+        slot4_lay.addWidget(self._g_tmp)
+        slot4_lay.addWidget(self._g_disk)
+        self._g_disk.hide()
+        grid.addWidget(slot4, 1, 1)
         sysp.body.addWidget(grid_w)
         lay.addWidget(sysp)
 
+        # Open apps as clickable tiles in MK 58 Deck mode
+        self._apps_panel = HoloPanel("WINDOWS", "")
+        self._apps_panel.set_side("left", 2)
+        self._app_tiles = AppTiles()
+        self._app_tiles.picked.connect(self._focus_app)
+        self._apps_panel.body.addWidget(self._app_tiles)
+        self._apps_panel.setVisible(False)
+        lay.addWidget(self._apps_panel)
+
         self._net_panel = HoloPanel("NETWORK", "--")
+        self._net_panel.set_side("left", 3)
         self._net_spark = Sparkline(samples=60, floor=0.25)
         self._net_panel.body.addWidget(self._net_spark)
         lay.addWidget(self._net_panel)
 
         stp = HoloPanel("STATUS", "")
+        self._status_panel = stp
+        stp.set_side("left", 4)
         os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
         self._row_uptime = DataRow("UPTIME", "--:--", "GREEN")
+        self._row_temp = DataRow("CPU TEMP", "--")
         self._row_proc = DataRow("PROCESSES", "--")
         self._row_net = DataRow("NETWORK", "--")
         self._row_os = DataRow("PLATFORM", os_name)
         self._row_engine = DataRow("ENGINE", "--", "PRI")
         self._row_voice = DataRow("VOICE", "--")
-        for row in (self._row_uptime, self._row_proc, self._row_net, self._row_os,
+        for row in (self._row_uptime, self._row_temp, self._row_proc, self._row_net, self._row_os,
                     self._row_engine, self._row_voice):
             stp.body.addWidget(row)
         lay.addWidget(stp)
@@ -1386,6 +1473,7 @@ class MainWindow(QMainWindow):
         # Background tasks (core/tasks). Read from the engine every two seconds —
         # an in-memory list, no disk — and hidden rows cost nothing to paint.
         self._tasks_panel = HoloPanel("TASKS", "")
+        self._tasks_panel.set_side("left", 5)
         rows_box = QWidget()
         rows_box.setStyleSheet("background: transparent;")
         rows_lay = QVBoxLayout(rows_box)
@@ -1606,11 +1694,15 @@ class MainWindow(QMainWindow):
         lay.setSpacing(10)
 
         comm = HoloPanel("COMMUNICATIONS", "LOG")
+        self._comm_panel = comm
+        comm.set_side("right", 6)
         self._log = LogWidget()
         comm.body.addWidget(self._log)
         lay.addWidget(comm, stretch=1)
 
         cmd = HoloPanel("COMMAND", "INPUT")
+        self._cmd_panel = cmd
+        cmd.set_side("right", 7)
         self._drop_zone = FileDropZone()
         self._drop_zone.file_selected.connect(self._on_file_selected)
         cmd.body.addWidget(self._drop_zone)
@@ -1667,6 +1759,7 @@ class MainWindow(QMainWindow):
         _btn("⊞  CREATE DESKTOP SHORTCUT", self._create_desktop_shortcut)
         self._autostart_btn = _btn("◉  AUTO-START: OFF", self._toggle_autostart)
         _btn("⚙  CUSTOMISE ASSISTANT", self._open_customize)
+        _btn("◈  APPEARANCE && HUD STYLE", self._open_appearance)
         _btn("📷  AUDIO && CAMERA SETUP", self._open_audio_camera)
         _btn("🧠  MEMORY", self._open_memory_panel)
         _btn("🧩  PLUGINS", self._open_plugin_manager)
@@ -1715,6 +1808,10 @@ class MainWindow(QMainWindow):
         self._wake_btn.setStyleSheet(self._BTN_DIM)
         self._wake_sleep_btn.hide()
 
+        self._clap_btn = _row(QPushButton())
+        self._clap_btn.clicked.connect(self._toggle_clap_wake)
+        self._refresh_clap_btn()
+
         self._ptt_btn = _row(QPushButton())
         self._ptt_btn.clicked.connect(self._toggle_ptt)
         self._refresh_talk_btns()
@@ -1744,8 +1841,55 @@ class MainWindow(QMainWindow):
             self._wake_btns_sig.emit()
         threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
+    def _poll_apps(self) -> None:
+        if self._apps_busy or not self.isVisible() or not LOOK.is_deck:
+            return
+        self._apps_busy = True
+
+        def work():
+            apps = []
+            try:
+                from core import appidentity, screenview
+                from actions.window_control import _label
+                own = appidentity.own_pids()
+                seen = set()
+                for row in screenview.taskbar_windows():
+                    if row.get("pid") in own:
+                        continue
+                    name = _label(row)
+                    if name.lower() in seen:
+                        continue
+                    seen.add(name.lower())
+                    apps.append((name, bool(row.get("minimized"))))
+            except Exception as e:
+                print(f"[Deck] open apps not read: {type(e).__name__}: {e}")
+            finally:
+                self._apps_busy = False
+            try:
+                self._apps_sig.emit(apps)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, name="deck-apps", daemon=True).start()
+
+    def _show_apps(self, apps: list) -> None:
+        self._app_tiles.set_apps(apps)
+        self._apps_panel.set_code(f"{len(apps)} OPEN" if apps else "")
+
+    def _focus_app(self, name: str) -> None:
+        def work():
+            try:
+                from actions.window_control import window_control
+                print(f"[Deck] {window_control({'action': 'focus', 'app': name})[:120]}")
+            except Exception as e:
+                print(f"[Deck] could not bring {name} forward: {e}")
+        threading.Thread(target=work, name="deck-focus", daemon=True).start()
+
     def _toggle_drawer(self, checked: bool):
+        for b in (getattr(self, "_hdr_drawer_btn", None), getattr(self, "_dock_drawer_btn", None)):
+            if b is not None and b.isChecked() != checked:
+                b.setChecked(checked)
         if checked:
+            self._close_popups()
             self._close_controls()
             self._position_quick_drawer()
             self._quick_drawer.show()
@@ -1754,7 +1898,11 @@ class MainWindow(QMainWindow):
             self._quick_drawer.hide()
 
     def _toggle_controls(self, checked: bool):
+        for b in (getattr(self, "_hdr_ctrl_btn", None), getattr(self, "_dock_ctrl_btn", None)):
+            if b is not None and b.isChecked() != checked:
+                b.setChecked(checked)
         if checked:
+            self._close_popups()
             self._close_setup()
             self._refresh_wake_btns()   # cheap now: the state was warmed at boot
             self._refresh_talk_btns()
@@ -1767,14 +1915,16 @@ class MainWindow(QMainWindow):
     def _close_setup(self):
         if hasattr(self, "_quick_drawer"):
             self._quick_drawer.hide()
-        if hasattr(self, "_drawer_btn"):
-            self._drawer_btn.setChecked(False)
+        for b in (getattr(self, "_hdr_drawer_btn", None), getattr(self, "_dock_drawer_btn", None)):
+            if b is not None:
+                b.setChecked(False)
 
     def _close_controls(self):
         if hasattr(self, "_ctrl_drawer"):
             self._ctrl_drawer.hide()
-        if hasattr(self, "_ctrl_btn"):
-            self._ctrl_btn.setChecked(False)
+        for b in (getattr(self, "_hdr_ctrl_btn", None), getattr(self, "_dock_ctrl_btn", None)):
+            if b is not None:
+                b.setChecked(False)
 
     def _place_drawer(self, drawer, left: int):
         _W = 250
@@ -1790,12 +1940,14 @@ class MainWindow(QMainWindow):
             self._place_drawer(self._quick_drawer, 12)
 
     def _position_ctrl_drawer(self):
-        # Under its own header button rather than under the other one's.
+        # Under its header button in classic mode; near dock controls in deck mode.
         if hasattr(self, "_ctrl_drawer"):
             left = 12
             try:
-                left = max(12, self._ctrl_btn.mapTo(self.centralWidget(),
-                                                    QPoint(0, 0)).x() - 8)
+                btn = (self._dock_ctrl_btn if (LOOK.is_deck and hasattr(self, "_dock_ctrl_btn"))
+                       else getattr(self, "_hdr_ctrl_btn", None))
+                if btn is not None and btn.isVisible():
+                    left = max(12, btn.mapTo(self.centralWidget(), QPoint(0, 0)).x() - 8)
             except Exception:
                 pass
             self._place_drawer(self._ctrl_drawer, left)
@@ -2300,11 +2452,190 @@ class MainWindow(QMainWindow):
             threading.Thread(target=self.on_text_command, args=(msg,), daemon=True).start()
 
     def _build_footer(self) -> QWidget:
-        self._status_strip = StatusStrip()
-        self._status_strip.set_right(
-            "F4 MUTE   ·   F11 FULLSCREEN   ·   ESC INTERRUPT   ·   BY FATIHMAKES")
+        wrap = QWidget()
+        wrap.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(wrap)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        self._classic_strip = StatusStrip()
+        self._classic_strip.set_right(
+            "F4 MUTE   ·   F11 FULLSCREEN   ·   ESC INTERRUPT   ·   BY RIO")
+        lay.addWidget(self._classic_strip)
+
+        dock = Dock()
+        self._dock = dock
+        self._dock_drawer_btn = dock.add_button(DockButton("gear", "SETUP"))
+        self._dock_drawer_btn.setCheckable(True)
+        self._dock_drawer_btn.setToolTip("Setup — things you set once")
+        self._dock_drawer_btn.clicked.connect(self._toggle_drawer)
+        self._dock_ctrl_btn = dock.add_button(DockButton("sliders", "CONTROLS"))
+        self._dock_ctrl_btn.setCheckable(True)
+        self._dock_ctrl_btn.setToolTip("Controls — the everyday switches")
+        self._dock_ctrl_btn.clicked.connect(self._toggle_controls)
+        b = dock.add_button(DockButton("look", "LOOK"))
+        b.setToolTip("Appearance — colour, centre, panels, motion")
+        b.clicked.connect(self._open_appearance)
+        b = dock.add_button(DockButton("plug", "PLUGINS"))
+        b.setToolTip("Plugins")
+        b.clicked.connect(self._open_plugin_manager)
+        b = dock.add_button(DockButton("chip", "MEMORY"))
+        b.setToolTip("What the assistant remembers")
+        b.clicked.connect(self._open_memory_panel)
+        self._dock_fs_btn = dock.add_button(DockButton("expand", "SCREEN"))
+        self._dock_fs_btn.setToolTip("Fullscreen  [F11]")
+        self._dock_fs_btn.clicked.connect(self._toggle_fullscreen)
+        dock.finish()
+        dock.set_right("F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT  ·  Ctrl+Shift+H HUD")
+        lay.addWidget(dock)
+
+        self._status_strip = self._classic_strip
         self._refresh_status_strip()
-        return self._status_strip
+        return wrap
+
+    def _sync_hud_chrome(self) -> None:
+        """Keep JARVIS classic header/strip active in core/face,
+        and switch smoothly to MK 58 Deck dock + DISK + WINDOWS in deck mode."""
+        deck = LOOK.is_deck
+        for b in (getattr(self, "_hdr_drawer_btn", None),
+                  getattr(self, "_hdr_ctrl_btn", None),
+                  getattr(self, "_hdr_fs_btn", None)):
+            if b is not None:
+                b.setVisible(not deck)
+        if hasattr(self, "_classic_strip"):
+            self._classic_strip.setVisible(not deck)
+        if hasattr(self, "_dock"):
+            self._dock.setVisible(deck)
+            self._status_strip = self._dock if deck else self._classic_strip
+        if hasattr(self, "_state_chip"):
+            self._state_chip.setFixedSize(220 if deck else 196, 34)
+        if hasattr(self, "_header") and hasattr(self._header, "_place_center"):
+            self._header._place_center()
+        if hasattr(self, "_g_tmp"):
+            self._g_tmp.setVisible(not deck)
+        if hasattr(self, "_g_disk"):
+            self._g_disk.setVisible(deck)
+        self._drawer_btn = self._dock_drawer_btn if deck else self._hdr_drawer_btn
+        self._ctrl_btn = self._dock_ctrl_btn if deck else self._hdr_ctrl_btn
+        self._fs_btn = self._dock_fs_btn if deck else self._hdr_fs_btn
+        if hasattr(self, "_left_panel"):
+            self._fit_side_columns()
+        self._refresh_status_strip()
+
+    # ── Mark 58: modules, lines to the core, start-up, appearance ────────────
+    def _modules(self):
+        """(look key, panel, side) for every panel that stands round the core."""
+        out = []
+        for key, name in (("systems", "_sys_panel"), ("windows", "_apps_panel"),
+                          ("network", "_net_panel"), ("status", "_status_panel"),
+                          ("tasks", "_tasks_panel")):
+            if hasattr(self, name):
+                out.append((key, getattr(self, name), "left"))
+        for name in ("_comm_panel", "_cmd_panel"):
+            if hasattr(self, name):
+                out.append(("", getattr(self, name), "right"))
+        return out
+
+    def _update_connectors(self) -> None:
+        try:
+            root = self.centralWidget()
+            if not isinstance(root, HudRoot):
+                return
+            hud = self.hud
+            showing = (LOOK.hud and hud.isVisible()
+                       and self._hud_cam_stack.currentWidget() is hud)
+            if not showing:
+                root.set_geometry_hints([], None)
+                hud.set_connectors([])
+                return
+            gx, gy, r = hud.core_geometry()
+            off = hud.mapTo(root, QPoint(0, 0))
+            cx, cy = gx + off.x(), gy + off.y()
+            R = r * (1.18 if hud.hud_style == "deck" else 1.05)
+            lines = []
+            for _key, panel, side in self._modules():
+                if not panel.isVisible() or panel.height() < 40:
+                    continue
+                n = panel.node_point()
+                q = panel.mapTo(root, QPoint(int(n.x()), int(n.y())))
+                lines.append(connector(QPointF(q), -1 if side == "left" else 1, cx, cy, R))
+            root.set_geometry_hints(lines, (cx, cy, r))
+            hud.set_connectors([[QPointF(pt.x() - off.x(), pt.y() - off.y()) for pt in l]
+                                for l in lines])
+        except Exception as e:
+            print(f"[HUD] lines to the core not drawn: {e}")
+
+    def _start_boot(self) -> None:
+        try:
+            self.hud.start_boot()
+            i = 0
+            for _key, panel, _side in self._modules():
+                if panel.isVisible():
+                    panel.start_reveal(180 + i * 120)
+                    i += 1
+        except Exception as e:
+            print(f"[HUD] start-up build skipped: {e}")
+
+    def _on_look_changed(self, key: str) -> None:
+        self._fit_side_columns()
+        root = self.centralWidget()
+        root.update()
+        for w in root.findChildren(QWidget):
+            w.update()
+        QTimer.singleShot(0, self._update_connectors)
+
+    def _open_appearance(self) -> None:
+        if self._appearance_overlay is not None:
+            try:
+                self._appearance_overlay.hide()
+                self._appearance_overlay.deleteLater()
+            except RuntimeError:
+                pass
+        self._close_setup()
+        self._close_controls()
+        cfg = _read_full_config()
+        ov = AppearanceOverlay(self.hud.hud_style, cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
+                               parent=self.centralWidget())
+        ov.centre_picked.connect(self._set_hud_style)
+        ov.accent_picked.connect(self._set_accent)
+        ov.custom_colour.connect(self._open_customize)
+        ov.closed.connect(lambda o=ov: self._appearance_closed(o))
+        self._appearance_overlay = ov
+        self._centre_overlay(ov)
+
+    def _appearance_closed(self, ov) -> None:
+        self._appearance_overlay = None
+        try:
+            again = bool(ov.property("reopen"))
+        except RuntimeError:
+            again = False
+        if again:
+            QTimer.singleShot(0, self._open_appearance)
+
+    def _set_hud_style(self, style: str) -> None:
+        from memory.config_manager import save_hud_style
+        was_deck = LOOK.is_deck
+        save_hud_style(style)
+        self.hud.hud_style = style
+        LOOK.set_deck_mode(style == "deck")
+        self._sync_hud_chrome()
+        self.hud.update()
+        self._refresh_hud_btn()
+        self._on_look_changed("hud_style")
+        if style == "deck" and not was_deck:
+            QTimer.singleShot(50, self._start_boot)
+            if _OS == "Windows":
+                QTimer.singleShot(100, self._poll_apps)
+        QTimer.singleShot(0, self._update_connectors)
+
+    def _set_accent(self, hx: str) -> None:
+        self._preview_ui_color(hx)
+        try:
+            from memory.config_manager import update_config
+            update_config(ui_color=hx.strip().lower())
+        except Exception as e:
+            self._log.append_log(f"ERR: Colour not saved — {e}")
+        self._on_look_changed("accent")
 
     def _on_file_selected(self, path: str):
         self._current_file = path
@@ -2542,34 +2873,48 @@ class MainWindow(QMainWindow):
 
     def _refresh_hud_btn(self):
         from memory.config_manager import get_hud_style
-        face = get_hud_style() == "face"
-        # Neither state is "off", so both read as active — this is a choice
-        # between two things, not a switch with a disabled side.
-        self._hud_btn.setText("🧑  HUD: ANIMATED FACE" if face
-                              else "◉  HUD: REACTOR CORE")
+        style = get_hud_style()
+        labels = {
+            "core":    "◉  HUD: ORB (JARVIS)",
+            "face":    "🧑  HUD: ANIMATED FACE",
+            "deck":    "◈  HUD: LIVING DECK (MK58)",
+        }
+        tips = {
+            "core":    "3-D Avengers Orb centrepiece (JARVIS). Tap or press Ctrl+Shift+H to cycle.",
+            "face":    "Animated face that speaks your words. Tap or press Ctrl+Shift+H to cycle.",
+            "deck":    "Mark 58 Living Deck HUD with Arc Core, dock & open windows. Tap or Ctrl+Shift+H.",
+        }
+        self._hud_btn.setText(labels.get(style, "◉  HUD: ORB (JARVIS)"))
         self._hud_btn.setStyleSheet(btn_css("choice"))
-        self._hud_btn.setToolTip(
-            "An animated head that speaks your words and shows what JARVIS is "
-            "doing. Tap to switch to the reactor core."
-            if face else
-            "A 3-D reactor core that turns with the state and moves with your "
-            "voice. Tap to switch to the animated head.")
+        self._hud_btn.setToolTip(tips.get(style, tips["core"]))
 
     def _toggle_hud_style(self):
-        """Swap the centrepiece. Both objects stay in memory, so the change is
-        instant and switching back costs nothing."""
+        """Cycle through ORB (JARVIS), ANIMATED FACE, and LIVING DECK (MK 58)."""
         from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
+        order = ("core", "face", "deck")
+        cur = get_hud_style()
+        want = order[(order.index(cur) + 1) % len(order)] if cur in order else "core"
+        was_deck = LOOK.is_deck
         save_hud_style(want)
         try:
             self.hud.hud_style = want
+            LOOK.set_deck_mode(want == "deck")
+            self._sync_hud_chrome()
             self.hud.update()
         except Exception:
             pass
         self._refresh_hud_btn()
-        self._log.append_log(
-            "SYS: HUD switched to the animated face." if want == "face"
-            else "SYS: HUD switched to the reactor core.")
+        self._on_look_changed("hud_style")
+        if want == "deck" and not was_deck:
+            QTimer.singleShot(50, self._start_boot)
+            if _OS == "Windows":
+                QTimer.singleShot(100, self._poll_apps)
+        names = {
+            "core":    "3D orb core (JARVIS)",
+            "face":    "animated face",
+            "deck":    "Living Deck HUD (Mark 58)",
+        }
+        self._log.append_log(f"SYS: HUD switched to {names.get(want, want)}.")
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -2664,6 +3009,28 @@ class MainWindow(QMainWindow):
         self._log_sig.emit(f"SYS: {'Wake word ready.' if ok else 'Wake word setup failed: ' + msg}")
         self._refresh_wake_btns()
 
+    def _refresh_clap_btn(self):
+        if not hasattr(self, "_clap_btn"):
+            return
+        from memory.config_manager import get_clap_wake_enabled
+        enabled = get_clap_wake_enabled()
+        self._clap_btn.setText("👏  CLAP WAKE: ON" if enabled else "👏  CLAP WAKE: OFF")
+        self._clap_btn.setStyleSheet(btn_css("on" if enabled else "off"))
+        self._clap_btn.setToolTip(
+            "Clap twice while JARVIS is sleeping to wake it up alongside 'Hey Jarvis'."
+        )
+
+    def _toggle_clap_wake(self):
+        from memory.config_manager import get_clap_wake_enabled, save_clap_wake_enabled
+        want = not get_clap_wake_enabled()
+        save_clap_wake_enabled(want)
+        if self.on_clap_toggle:
+            try:
+                self.on_clap_toggle(want)
+            except Exception:
+                pass
+        self._refresh_clap_btn()
+
     def _tap_wake_manual(self):
         if self.on_wake_manual:
             try:
@@ -2757,15 +3124,64 @@ class MainWindow(QMainWindow):
 
     def _centre_overlay(self, ov) -> None:
         """Place a floating overlay in the middle of the HUD and show it."""
+        self._show_popup(ov)
+
+    # ── Pop-ups: one at a time, always inside the window ─────────────────────
+    _POPUP_TYPES = ("SetupOverlay", "CustomizeOverlay", "PluginManagerOverlay",
+                    "AudioDeviceOverlay", "MemoryOverlay", "PluginSettingsOverlay",
+                    "RemoteKeyOverlay", "ProvidersOverlay", "AppearanceOverlay")
+
+    def _popups(self) -> list:
         cw = self.centralWidget()
-        ov.adjustSize()
-        ov.setGeometry(
-            max(0, (cw.width()  - ov.width())  // 2),
-            max(0, (cw.height() - ov.height()) // 2),
-            ov.width(), ov.height(),
-        )
+        if cw is None:
+            return []
+        return [w for w in cw.children()
+                if isinstance(w, QWidget) and type(w).__name__ in self._POPUP_TYPES]
+
+    def _close_popups(self, keep=None) -> None:
+        for w in self._popups():
+            if w is keep or not w.isVisible() or type(w).__name__ == "SetupOverlay":
+                continue
+            try:
+                if hasattr(w, "_do_close"):
+                    w._do_close()
+                elif hasattr(w, "_close"):
+                    w._close()
+                else:
+                    w.hide()
+            except RuntimeError:
+                pass
+
+    def _show_popup(self, ov, w: int | None = None, h: int | None = None) -> None:
+        self._close_popups(keep=ov)
+        self._close_setup()
+        self._close_controls()
+        if w is None or h is None:
+            ov.adjustSize()
+            hint = ov.sizeHint()
+            w = w or max(ov.width(), hint.width())
+            h = h or max(ov.height(), hint.height())
+        ov._want = (int(w), int(h))
+        self._fit_popup(ov)
         ov.show()
         ov.raise_()
+
+    def _fit_popup(self, ov) -> None:
+        cw = self.centralWidget()
+        want_w, want_h = getattr(ov, "_want", (ov.width(), ov.height()))
+        top = (self._header.height() + 6) if hasattr(self, "_header") else 8
+        bar = self._dock if (hasattr(self, "_dock") and self._dock.isVisible()) else getattr(self, "_classic_strip", None)
+        bottom = cw.height() - ((bar.height() + 4) if bar is not None else 8)
+        if bottom - top < 320:
+            top, bottom = 6, cw.height() - 6
+        avail_w = max(200, cw.width() - 24)
+        if ov.minimumWidth() == ov.maximumWidth() and ov.minimumWidth() > avail_w:
+            ov.setFixedWidth(avail_w)
+        w = min(want_w, avail_w)
+        if ov.minimumWidth() == ov.maximumWidth():
+            w = ov.minimumWidth()
+        h = max(120, min(want_h, bottom - top))
+        ov.setGeometry((cw.width() - w) // 2, top + max(0, (bottom - top - h) // 2), w, h)
 
     # ── Audio devices ────────────────────────────────────────────────────────
 
@@ -2829,10 +3245,30 @@ class MainWindow(QMainWindow):
         try:
             from gui.onboarding import OnboardingOverlay
             dlg = OnboardingOverlay(parent=self)
-            dlg.finished_setup.connect(lambda: self._log.append_log("SYS: Setup Wizard finished."))
+            dlg.finished_setup.connect(self._on_onboarding_finished)
             dlg.exec()
         except Exception as e:
             self._log.append_log(f"ERR: Setup Wizard failed — {e}")
+        finally:
+            self._ready = True
+
+    def _on_onboarding_finished(self):
+        self._log.append_log("SYS: Setup Wizard finished.")
+        self._refresh_identity_rows()
+        try:
+            from core import gemini as _gemini
+            _gemini.api_key(refresh=True)
+        except Exception:
+            pass
+        cfg = _read_full_config()
+        prov = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+        has_engine = bool(
+            (cfg.get("gemini_api_key") or "").strip()
+            or (str(prov.get("mode") or "").lower() == "pipeline"
+                and str((prov.get("pipeline") or {}).get("llm") or "").strip())
+        )
+        if has_engine and self.on_audio_device_change:
+            self.on_audio_device_change()
 
     def _open_connected_apps(self):
         self._close_setup()
@@ -2917,8 +3353,34 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._log.append_log(f"ERR: Confirmation failed — {e}")
 
+    def _fallback_plugin_registry(self):
+        """Discover plugins directly if JarvisLive has not finished starting yet."""
+        try:
+            from core.plugin_loader import discover_plugins
+            candidates = [BASE_DIR / "plugins"]
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass:
+                candidates.append(Path(meipass) / "plugins")
+            plugins_dir = next(
+                (p for p in candidates if p.is_dir() and any(p.glob("*.py"))),
+                candidates[0],
+            )
+            return discover_plugins(
+                plugins_dir=plugins_dir,
+                core_tool_names=set(),
+                logger=lambda msg: print(f"[Plugins] {msg}"),
+                notify=lambda msg: self._log.append_log(f"SYS: {msg}"),
+            )
+        except Exception as e:
+            self._log.append_log(f"ERR: Plugin discovery failed — {e}")
+            return None
+
     def _open_plugin_manager(self):
-        plugins = self.get_plugins() if self.get_plugins else []
+        if self.get_plugins:
+            plugins = self.get_plugins()
+        else:
+            reg = self._fallback_plugin_registry()
+            plugins = reg.list_for_ui() if reg else []
         cw = self.centralWidget()
         ov = PluginManagerOverlay(plugins, parent=cw)
         ov.adjustSize()
@@ -2932,7 +3394,11 @@ class MainWindow(QMainWindow):
         self._plugin_manager_overlay = ov   # keep a reference so it isn't GC'd
 
     def _open_plugin_settings(self):
-        sections = self.get_plugin_settings() if self.get_plugin_settings else []
+        if self.get_plugin_settings:
+            sections = self.get_plugin_settings()
+        else:
+            reg = self._fallback_plugin_registry()
+            sections = reg.settings_schemas() if reg else []
         cw = self.centralWidget()
         ov = PluginSettingsOverlay(sections, parent=cw)
         ow = PluginSettingsOverlay._OW
@@ -3010,7 +3476,13 @@ class MainWindow(QMainWindow):
         txt = self._input.text().strip()
         if not txt: return
         self._input.clear()
-        self._log.append_log(f"You: {txt}")
+        redact = txt.lower().startswith(("/passphrase ", "/unlock "))
+        if not redact and self.should_redact_input:
+            try:
+                redact = bool(self.should_redact_input(txt))
+            except Exception:
+                redact = False
+        self._log.append_log("You: [PASSPHRASE]" if redact else f"You: {txt}")
         if self.on_text_command:
             threading.Thread(target=self.on_text_command, args=(txt,), daemon=True).start()
 
@@ -3057,14 +3529,30 @@ class MainWindow(QMainWindow):
             _gemini.api_key(refresh=True)
         except Exception:
             pass
-        if not key:
+        cfg = _read_full_config()
+        need_onboarding = not bool(cfg.get("onboarding_completed", False))
+        if need_onboarding:
+            self._ready = False
             QTimer.singleShot(400, self._open_onboarding_wizard)
-        self._ready = True
+        else:
+            self._ready = True
         if self._overlay:
             self._overlay.hide()
             self._overlay = None
-        self._apply_state("LISTENING")
-        self._assistant_name = _read_full_config().get("assistant_name", "JARVIS") or "JARVIS"
-        self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
+        prov = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+        has_engine = bool(
+            key
+            or (cfg.get("gemini_api_key") or "").strip()
+            or (str(prov.get("mode") or "").lower() == "pipeline"
+                and str((prov.get("pipeline") or {}).get("llm") or "").strip())
+        )
+        self._apply_state("LISTENING" if has_engine else "SLEEPING")
+        self._assistant_name = cfg.get("assistant_name", "JARVIS") or "JARVIS"
+        if has_engine:
+            self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
+            if self.on_audio_device_change:
+                self.on_audio_device_change()
+        else:
+            self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}.")
 
 

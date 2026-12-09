@@ -141,6 +141,21 @@ def _init_sqlite() -> None:
                     created_at TEXT
                 )
             """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS mcu_film_dialogue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    movie TEXT NOT NULL,
+                    slug TEXT NOT NULL,
+                    scene_number INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    context_tag TEXT NOT NULL,
+                    interaction_type TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    UNIQUE(slug, scene_number)
+                )
+            """)
             conn.commit()
     except Exception as e:
         print(f"[Memory] ⚠️ SQLite init warning: {e}")
@@ -180,6 +195,11 @@ def save_memory(memory: dict) -> None:
             encoding="utf-8",
         )
     _sync_to_sqlite(memory)
+    try:
+        from core import gdrive_vault
+        gdrive_vault.auto_sync_async()
+    except Exception:
+        pass
 
 
 def _truncate_value(val: str) -> str:
@@ -281,7 +301,7 @@ def format_memory_for_prompt(memory: dict | None) -> str:
             continue
         if field == "language":
             core_lines.append(
-                f"Spoken Language: {val} (strictly British English; always speak exclusively in British English, never switch to Hindi)"
+                f"Spoken Language: {val} (strictly British English and Spanish; never interpret or switch to Hindi or any other language)"
             )
         else:
             core_lines.append(f"{field.title()}: {val}")
@@ -463,9 +483,78 @@ class BM25MemoryEngine:
         return scored
 
 
+_MOVIE_QUERY_PATTERNS = (
+    r"\biron\s*man\b",
+    r"\bavengers\b",
+    r"\bage\s+of\s+ultron\b",
+    r"\bmcu\b",
+    r"\btony\s+stark\b",
+    r"\bobadiah\b",
+    r"\biron\s+monger\b",
+    r"\bhouse\s+party\s+protocol\b",
+    r"\bclean\s+slate\s+protocol\b",
+    r"\banton\s+vanko\b",
+    r"\bstark\s+expo\b",
+    r"\bmark\s+(?:ii|iii|vii|2|3|7|42)\b",
+    r"\bmk\s*42\b",
+    r"\b(?:film|movie|mcu)\s+(?:dialogue|script|scene|scenes|quote|quotes|lore)\b",
+    r"\bin\s+the\s+(?:film|films|movie|movies)\b",
+    r"\bwhat\s+did\s+(?:you|jarvis)\s+say\s+in\b",
+    r"\b(?:ultron|jarvis|mandarin|scepter|palladium|extremis|coulson)\b.*\b(?:movie|film|mcu|scene|script|stark|avengers|iron\s*man)\b",
+    r"\b(?:movie|film|mcu|scene|script|stark|avengers|iron\s*man)\b.*\b(?:ultron|jarvis|mandarin|scepter|palladium|extremis|coulson)\b",
+)
+
+
+def _is_movie_query(query: str) -> bool:
+    """True only when the query explicitly asks about MCU films or movie dialogue."""
+    q = " ".join(str(query or "").lower().split())
+    if not q:
+        return False
+    return any(re.search(pat, q) for pat in _MOVIE_QUERY_PATTERNS)
+
+
+def search_film_dialogue(query: str, limit: int = 3) -> list[dict]:
+    """Search fictional MCU film scenes in mcu_film_dialogue (never called for user facts)."""
+    if not query:
+        return []
+    try:
+        _init_sqlite()
+        with sqlite3.connect(str(DB_PATH), timeout=5.0) as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT id, movie, scene_number, title, context_tag, summary, content "
+                "FROM mcu_film_dialogue"
+            )
+            rows = cur.fetchall()
+        if not rows:
+            return []
+        entries = [
+            {
+                "id": r[0],
+                "movie": r[1],
+                "scene_number": r[2],
+                "title": r[3],
+                "context_tag": r[4],
+                "summary": r[5],
+                "content": r[6],
+                "key": f"{r[1]} {r[3]}",
+                "value": f"{r[5]} {r[6]}",
+                "category": "film_dialogue",
+            }
+            for r in rows
+        ]
+        engine = BM25MemoryEngine()
+        scored = engine.score_entries(query, entries)
+        return [item for _score, item in scored[:limit]]
+    except Exception as e:
+        print(f"[Memory] ⚠️ Film dialogue search warning: {e}")
+        return []
+
+
 def search_memory(query: str, limit: int = 8) -> str:
     """Find stored facts matching `query` using BM25 semantic scoring and SQLite indexing.
-    Backs the recall_memory tool.
+    Backs the recall_memory tool. Film dialogue is excluded from normal recall and
+    returned only when the query explicitly asks about the MCU films.
     """
     memory = load_memory()
     flat_entries = []
@@ -487,10 +576,13 @@ def search_memory(query: str, limit: int = 8) -> str:
     engine = BM25MemoryEngine()
     scored = engine.score_entries(query, flat_entries)
 
-    # Also search SQLite document knowledge if query provided
+    # Search personal SQLite documents (session history / user docs only)
     doc_matches = search_documents(query, limit=3) if query else []
 
-    if not scored and not doc_matches:
+    # Only include fictional MCU film dialogue when the query explicitly asks about movies
+    film_matches = search_film_dialogue(query, limit=3) if _is_movie_query(query) else []
+
+    if not scored and not doc_matches and not film_matches:
         return (f"Nothing stored about '{query}'." if query
                 else "I have not stored anything about this person yet.")
 
@@ -498,19 +590,31 @@ def search_memory(query: str, limit: int = 8) -> str:
     for _score, item in scored[:max(1, limit)]:
         lines.append(f"{item['category']}/{_pretty(item['key'])}: {item['value']}")
 
-    head = (f"Stored facts matching '{query}':" if query
-            else "Everything currently stored:")
-    more = (f"\n(+{len(scored) - len(lines)} more — search with a narrower keyword)"
-            if len(scored) > len(lines) else "")
-
-    result_text = head + "\n" + "\n".join(lines) + more
+    parts = []
+    if lines:
+        head = (f"Stored facts matching '{query}':" if query
+                else "Everything currently stored:")
+        more = (f"\n(+{len(scored) - len(lines)} more — search with a narrower keyword)"
+                if len(scored) > len(lines) else "")
+        parts.append(head + "\n" + "\n".join(lines) + more)
 
     if doc_matches:
-        result_text += "\n\n[KNOWLEDGE & DOCUMENTS]:"
+        doc_block = "[KNOWLEDGE & DOCUMENTS]:"
         for d in doc_matches:
-            result_text += f"\n- {d['title']}: {d['content'][:180]}…"
+            doc_block += f"\n- {d['title']}: {d['content'][:180]}…"
+        parts.append(doc_block)
 
-    return result_text
+    if film_matches:
+        film_block = "[MCU FILM DIALOGUE — Fictional Movie Script Reference, NOT User Facts]:"
+        for f in film_matches:
+            snippet = " ".join(f["content"].splitlines())[:240]
+            film_block += (
+                f"\n- [FILM DIALOGUE | {f['movie']} — Scene {f['scene_number']}: "
+                f"{f['title']} {f['context_tag']}] {snippet}…"
+            )
+        parts.append(film_block)
+
+    return "\n\n".join(parts)
 
 
 def index_document(content: str, title: str = "", source: str = "") -> str:
